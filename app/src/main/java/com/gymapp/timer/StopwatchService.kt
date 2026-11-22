@@ -35,7 +35,7 @@ class StopwatchService : Service() {
         )
         scope.launch {
             controller.state.drop(1).collect { s ->
-                if (s == null) stopSelf() else showNotification(s)
+                if (s == null || s.stopped) stopSelf() else showNotification(s)
             }
         }
     }
@@ -49,7 +49,7 @@ class StopwatchService : Service() {
         val s = controller.state.value
         // startForeground must always be called after startForegroundService.
         showNotification(s ?: StopwatchState(System.currentTimeMillis(), 0, true))
-        if (s == null && intent?.action != ACTION_STOP) stopSelf()
+        if ((s == null || s.stopped) && intent?.action != ACTION_STOP) stopSelf()
         return START_NOT_STICKY
     }
 
@@ -79,7 +79,7 @@ class StopwatchService : Service() {
                 .setShowWhen(true)
                 .addAction(0, "Pause", action(ACTION_PAUSE))
         }
-        builder.addAction(0, "Stop", action(ACTION_STOP))
+        builder.addAction(0, "Stop workout", action(ACTION_STOP))
 
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE

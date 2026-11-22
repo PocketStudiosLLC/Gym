@@ -15,6 +15,8 @@ import com.gymapp.data.PhotoStore
 import com.gymapp.data.normalizeSupersets
 import com.gymapp.data.Profile
 import com.gymapp.data.Sex
+import com.gymapp.data.SavedItem
+import com.gymapp.data.SavedKind
 import com.gymapp.data.WaterLog
 import com.gymapp.data.Routine
 import com.gymapp.data.RoutineExercise
@@ -56,6 +58,14 @@ data class BackupData(
     val weights: List<BWeight> = emptyList(),
     val meals: List<BMeal> = emptyList(),
     val water: List<BWater> = emptyList(),
+    /** Saved foods and drinks, added in app 0.1.2. */
+    val saved: List<BSaved> = emptyList(),
+)
+
+@Serializable
+data class BSaved(
+    val uuid: String, val kind: String, val name: String, val createdAt: Long, val calories: Int,
+    val fatG: Double = 0.0, val proteinG: Double = 0.0, val carbsG: Double = 0.0, val ml: Int = 0, val creatineG: Double = 0.0,
 )
 
 @Serializable
@@ -100,6 +110,8 @@ data class BEntry(
     val date: String,
     val position: Int,
     val sets: List<BSet>,
+    val routineRun: String? = null,
+    val routineName: String? = null,
 )
 
 @Serializable
@@ -186,6 +198,8 @@ class BackupManager(
                     exerciseUuid = exUuid[e.exerciseId] ?: return@mapNotNull null,
                     date = e.date.toString(),
                     position = e.position,
+                    routineRun = e.routineRun,
+                    routineName = e.routineName,
                     sets = sets[e.id].orEmpty().sortedBy { it.setIndex }
                         .map { BSet(it.setIndex, it.reps, it.weightLb, it.completedAt) },
                 )
@@ -225,6 +239,9 @@ class BackupManager(
                 )
             },
             water = foodDao.allWater().map { BWater(it.uuid, it.date.toString(), it.loggedAt, it.ml, it.calories, it.creatineG) },
+            saved = foodDao.allSaved().map {
+                BSaved(it.uuid, it.kind.name, it.name, it.createdAt, it.calories, it.fatG, it.proteinG, it.carbsG, it.ml, it.creatineG)
+            },
         )
         val manifest = Manifest(
             appVersion = BuildConfig.VERSION_NAME,
@@ -303,7 +320,7 @@ class BackupManager(
             db.withTransaction {
                 if (mode == ImportMode.REPLACE) {
                     dao.wipeRoutineExercises(); dao.wipeRoutines()
-                    foodDao.wipeWeights(); foodDao.wipeMeals(); foodDao.wipeWater()
+                    foodDao.wipeWeights(); foodDao.wipeMeals(); foodDao.wipeWater(); foodDao.wipeSaved()
                     dao.wipeMembers(); dao.wipeGroups(); dao.wipeSets()
                     dao.wipeEntries(); dao.wipeMuscleGroups(); dao.wipeExercises()
                 }
@@ -346,7 +363,7 @@ class BackupManager(
                     val exerciseId = exId[be.exerciseUuid] ?: continue
                     val date = runCatching { LocalDate.parse(be.date) }.getOrNull() ?: continue
                     val position = if (mode == ImportMode.MERGE) dao.maxPosition(date) + 1 + be.position else be.position
-                    val id = dao.insertEntry(ExerciseEntry(uuid = be.uuid, exerciseId = exerciseId, date = date, position = position))
+                    val id = dao.insertEntry(ExerciseEntry(uuid = be.uuid, exerciseId = exerciseId, date = date, position = position, routineRun = be.routineRun, routineName = be.routineName))
                     dao.insertSets(
                         be.sets.map { WorkoutSet(entryId = id, setIndex = it.setIndex, reps = it.reps, weightLb = it.weightLb, completedAt = it.completedAt) },
                     )
@@ -388,6 +405,17 @@ class BackupManager(
                 d.water.filter { it.uuid !in haveWater }.forEach { w ->
                     val date = day(w.date) ?: return@forEach
                     foodDao.insertWater(WaterLog(uuid = w.uuid, date = date, loggedAt = w.loggedAt, ml = w.ml, calories = w.calories, creatineG = w.creatineG))
+                }
+
+                val haveSaved = foodDao.allSaved().map { it.uuid }.toSet()
+                d.saved.filter { it.uuid !in haveSaved }.forEach { b ->
+                    val kind = runCatching { SavedKind.valueOf(b.kind) }.getOrNull() ?: return@forEach
+                    foodDao.insertSaved(
+                        SavedItem(
+                            uuid = b.uuid, kind = kind, name = b.name, createdAt = b.createdAt, calories = b.calories,
+                            fatG = b.fatG, proteinG = b.proteinG, carbsG = b.carbsG, ml = b.ml, creatineG = b.creatineG,
+                        ),
+                    )
                 }
 
                 // Routines.

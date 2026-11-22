@@ -42,6 +42,18 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import kotlinx.coroutines.delay
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
@@ -76,6 +88,9 @@ import com.gymapp.ui.common.MuscleChips
 import com.gymapp.ui.common.formatWeight
 import com.gymapp.ui.theme.supersetColor
 
+/** Marks the set holding an exercise's heaviest weight. */
+private val StarGold = Color(0xFFFFC107)
+
 data class EntryActions(
     val onToggle: () -> Unit,
     /** Logs one set with the given weight (lb) and reps. */
@@ -93,6 +108,10 @@ data class EntryActions(
 @Composable
 fun EntryCard(
     item: DayEntry,
+    topSetIds: Set<Long>,
+    /** True when this entry's weight box should take focus (superset jump). */
+    requestFocus: Boolean,
+    onFocusHandled: () -> Unit,
     expanded: Boolean,
     drag: SetDragState,
     actions: EntryActions,
@@ -188,6 +207,7 @@ fun EntryCard(
                             SetRow(
                                 entryName = item.exercise.name,
                                 set = set,
+                                isTop = set.id in topSetIds,
                                 inSuperset = item.isInSuperset(set),
                                 ssColor = ssColor,
                                 drag = drag,
@@ -198,6 +218,8 @@ fun EntryCard(
                         QuickAddSet(
                             entryId = item.entry.id,
                             lastSet = item.sets.lastOrNull(),
+                            requestFocus = requestFocus,
+                            onFocusHandled = onFocusHandled,
                             onAdd = actions.onAddSet,
                         )
                     }
@@ -211,17 +233,48 @@ fun EntryCard(
  * so the same set can be logged several times with repeated taps.
  */
 @Composable
-private fun QuickAddSet(entryId: Long, lastSet: WorkoutSet?, onAdd: (Double, Int) -> Unit) {
+@OptIn(ExperimentalFoundationApi::class)
+private fun QuickAddSet(
+    entryId: Long,
+    lastSet: WorkoutSet?,
+    requestFocus: Boolean,
+    onFocusHandled: () -> Unit,
+    onAdd: (Double, Int) -> Unit,
+) {
     var weight by rememberSaveable(entryId) { mutableStateOf(lastSet?.let { formatWeight(it.weightLb) }.orEmpty()) }
     var reps by rememberSaveable(entryId) { mutableStateOf(lastSet?.reps?.toString().orEmpty()) }
     val w = weight.replace(',', '.').toDoubleOrNull()
     val r = reps.toIntOrNull()
     val valid = w != null && w >= 0 && r != null && r > 0
     val focus = LocalFocusManager.current
+    val bringIntoView = remember { BringIntoViewRequester() }
+    var focused by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
+    val imeBottom = WindowInsets.ime
+    val weightFocus = remember { FocusRequester() }
+
+    // Jumped to from a superset partner: put the cursor in the weight box and show the row.
+    LaunchedEffect(requestFocus) {
+        if (!requestFocus) return@LaunchedEffect
+        delay(50) // let the field attach before focusing
+        runCatching { weightFocus.requestFocus() }
+        onFocusHandled()
+        delay(350) // the card's expand animation
+        bringIntoView.bringIntoView()
+    }
+
+    // While typing, keep the whole row (both boxes and the button) sitting just above the keyboard.
+    // Re-run as the keyboard animates in, since the list only shrinks once it's showing.
+    LaunchedEffect(focused) {
+        if (!focused) return@LaunchedEffect
+        snapshotFlow { imeBottom.getBottom(density) }.collect { bringIntoView.bringIntoView() }
+    }
 
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .bringIntoViewRequester(bringIntoView)
+            .onFocusChanged { focused = it.hasFocus }
             .padding(start = 12.dp, end = 12.dp, top = 8.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -232,7 +285,7 @@ private fun QuickAddSet(entryId: Long, lastSet: WorkoutSet?, onAdd: (Double, Int
             label = { Text("lb") },
             singleLine = true,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(1f).focusRequester(weightFocus),
         )
         OutlinedTextField(
             value = reps,
@@ -304,6 +357,7 @@ private fun EntryMenu(open: Boolean, inSuperset: Boolean, actions: EntryActions,
 private fun SetRow(
     entryName: String,
     set: WorkoutSet,
+    isTop: Boolean,
     inSuperset: Boolean,
     ssColor: Color?,
     drag: SetDragState,
@@ -355,7 +409,10 @@ private fun SetRow(
                     onDragCancel = { drag.cancel() },
                 )
             }
-            .semantics { contentDescription = "Set ${set.setIndex}, ${formatWeight(set.weightLb)} pounds, ${set.reps} reps" },
+            .semantics {
+                contentDescription = "Set ${set.setIndex}, ${formatWeight(set.weightLb)} pounds, ${set.reps} reps" +
+                    if (isTop) ", heaviest ever" else ""
+            },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -376,7 +433,12 @@ private fun SetRow(
             fontWeight = FontWeight.SemiBold,
             modifier = Modifier.width(96.dp),
         )
-        Text("× ${set.reps}", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+        Text("× ${set.reps}", style = MaterialTheme.typography.titleMedium)
+        if (isTop) {
+            Spacer(Modifier.width(8.dp))
+            Icon(Icons.Default.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(20.dp))
+        }
+        Spacer(Modifier.weight(1f))
         if (inSuperset && ssColor != null) {
             Box(
                 Modifier

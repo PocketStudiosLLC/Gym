@@ -1,3 +1,8 @@
 <resources>
     <string name="app_name">Gym App</string>
+    <string name="widget_add_water">+ Water</string>
+    <string name="widget_add_food">+ Food</string>
+    <string name="widget_water_short">H₂O</string>
+    <string name="widget_food_short">Food</string>
+    <string name="widget_description">Quickly log water or food, from your saved items or as a new entry.</string>
 </resources>

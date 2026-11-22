@@ -20,6 +20,8 @@ class Converters {
     @TypeConverter fun dateToLong(d: LocalDate?): Long? = d?.toEpochDay()
     @TypeConverter fun longToDate(v: Long?): LocalDate? = v?.let(LocalDate::ofEpochDay)
     @TypeConverter fun groupToString(g: MuscleGroup?): String? = g?.name
+    @TypeConverter fun kindToString(k: SavedKind?): String? = k?.name
+    @TypeConverter fun stringToKind(s: String?): SavedKind? = s?.let { runCatching { SavedKind.valueOf(it) }.getOrNull() }
     @TypeConverter fun stringToGroup(s: String?): MuscleGroup? = s?.let { runCatching { MuscleGroup.valueOf(it) }.getOrNull() }
 }
 
@@ -96,6 +98,20 @@ interface GymDao {
         "SELECT COUNT(*) FROM workout_set s JOIN exercise_entry e ON s.entryId = e.id WHERE e.date = :date",
     )
     suspend fun setCountForDate(date: LocalDate): Int
+
+    /**
+     * Every set lifted at its exercise's all-time heaviest weight, ordered so the first row per
+     * exercise is the one that first reached it.
+     */
+    @Query(
+        "SELECT e.exerciseId AS exerciseId, s.id AS setId FROM workout_set s " +
+            "JOIN exercise_entry e ON s.entryId = e.id " +
+            "WHERE s.weightLb > 0 AND s.weightLb = (" +
+            "SELECT MAX(s2.weightLb) FROM workout_set s2 JOIN exercise_entry e2 ON s2.entryId = e2.id " +
+            "WHERE e2.exerciseId = e.exerciseId) " +
+            "ORDER BY e.date, s.completedAt, s.id",
+    )
+    fun observeTopSets(): Flow<List<TopSetRow>>
 
     @Insert suspend fun insertSet(s: WorkoutSet): Long
     @Insert suspend fun insertSets(s: List<WorkoutSet>)
@@ -203,8 +219,9 @@ data class LastUsed(val exerciseId: Long, val lastDate: LocalDate)
         BodyWeight::class,
         Meal::class,
         WaterLog::class,
+        SavedItem::class,
     ],
-    version = 5,
+    version = 7,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -215,8 +232,24 @@ abstract class GymDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): GymDatabase =
             Room.databaseBuilder(context, GymDatabase::class.java, "gym.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .build()
+
+        /** v7 adds saved foods and drinks for quick re-logging. */
+        val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `saved_item` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uuid` TEXT NOT NULL, `kind` TEXT NOT NULL, `name` TEXT NOT NULL, `createdAt` INTEGER NOT NULL, `calories` INTEGER NOT NULL, `fatG` REAL NOT NULL, `proteinG` REAL NOT NULL, `carbsG` REAL NOT NULL, `ml` INTEGER NOT NULL, `creatineG` REAL NOT NULL)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_saved_item_uuid` ON `saved_item` (`uuid`)")
+            }
+        }
+
+        /** v6 remembers which routine start an entry came from, for dividers between routines. */
+        val MIGRATION_5_6 = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `exercise_entry` ADD COLUMN `routineRun` TEXT")
+                db.execSQL("ALTER TABLE `exercise_entry` ADD COLUMN `routineName` TEXT")
+            }
+        }
 
         /** v5 lets routines contain supersets. */
         val MIGRATION_4_5 = object : Migration(4, 5) {

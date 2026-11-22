@@ -14,6 +14,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 
+/** What the home-screen widget's "Add new" asks the app to open. */
+enum class QuickAdd { WATER, MEAL }
+
 /** Simple manual dependency container (no DI framework needed at this size). */
 class AppContainer(context: Context) {
     /** Lives as long as the process, so writes aren't cancelled when a screen closes. */
@@ -23,9 +26,12 @@ class AppContainer(context: Context) {
     val settings = SettingsRepository(context)
     val photos = PhotoStore(context)
     val stopwatch = StopwatchController(context, appScope)
-    val repository = GymRepository(db) { date -> stopwatch.onSetLogged(date) }
+    val repository = GymRepository(db) { date -> stopwatch.onActivity(date) }
     val food = FoodRepository(db, photos)
     val backup = BackupManager(context, db, photos, settings)
+
+    /** A pending "Add new" from the home-screen widget, consumed by the Day screen. */
+    val quickAdd = MutableStateFlow<QuickAdd?>(null)
 
     /** Entry ids that are expanded on the Day screen; kept here so pager pages remember them. */
     val expandedEntries = MutableStateFlow<Set<Long>>(emptySet())

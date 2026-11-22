@@ -1,6 +1,7 @@
 package com.gymapp
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
 import android.os.Build
@@ -42,6 +43,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // Read the theme before the first frame so the app never flashes the wrong colors.
         val initial = runBlocking { container.settings.current() }
+        if (savedInstanceState == null) handleQuickAdd(intent)
 
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(initial)
@@ -58,6 +60,21 @@ class MainActivity : ComponentActivity() {
                 AppNavigation()
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handleQuickAdd(intent)
+    }
+
+    private fun handleQuickAdd(intent: Intent?) {
+        val action = intent?.getStringExtra(EXTRA_QUICK_ADD)?.let { runCatching { QuickAdd.valueOf(it) }.getOrNull() } ?: return
+        intent.removeExtra(EXTRA_QUICK_ADD)
+        container.quickAdd.value = action
+    }
+
+    companion object {
+        const val EXTRA_QUICK_ADD = "com.gymapp.QUICK_ADD"
     }
 }
 
@@ -98,6 +115,12 @@ object Routes {
 @Composable
 private fun AppNavigation() {
     val nav = rememberNavController()
+    // A widget "Add new" returns to the home screen first; DayScreen then opens the right page.
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val quickAdd by context.container.quickAdd.collectAsStateWithLifecycle()
+    LaunchedEffect(quickAdd) {
+        if (quickAdd != null && nav.currentDestination?.route != Routes.DAY) nav.popBackStack(Routes.DAY, inclusive = false)
+    }
     NavHost(navController = nav, startDestination = Routes.DAY) {
         composable(Routes.DAY) {
             DayScreen(

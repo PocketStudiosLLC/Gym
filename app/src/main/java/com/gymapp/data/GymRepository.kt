@@ -3,6 +3,7 @@ package com.gymapp.data
 import androidx.room.withTransaction
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 import java.util.UUID
 
@@ -72,8 +73,8 @@ data class DeletedSet(val set: WorkoutSet, val supersets: SupersetSnapshot)
 
 class GymRepository(
     private val db: GymDatabase,
-    /** Called after a set is logged, with the date it was logged on. */
-    private val onSetLogged: suspend (LocalDate) -> Unit,
+    /** Called after an exercise is added or a set is logged, with the day it happened on. */
+    private val onActivity: suspend (LocalDate) -> Unit,
 ) {
     private val dao = db.dao()
 
@@ -135,6 +136,11 @@ class GymRepository(
                 )
         }
 
+    /** Ids of each exercise's star set: the first set to reach its all-time heaviest weight. */
+    fun observeTopSetIds(): Flow<Set<Long>> = dao.observeTopSets().map { rows ->
+        rows.distinctBy { it.exerciseId }.map { it.setId }.toSet()
+    }
+
     fun observeFacts(from: LocalDate, to: LocalDate): Flow<List<SetFact>> = dao.observeFacts(from, to)
 
     fun observeMuscleGroupMap(): Flow<Map<Long, List<MuscleGroup>>> =
@@ -194,12 +200,21 @@ class GymRepository(
      */
     suspend fun startRoutine(date: LocalDate, routineId: Long): List<Long> = db.withTransaction {
         val rows = dao.routineExercises(routineId)
+        val run = UUID.randomUUID().toString()
+        val name = dao.routine(routineId)?.name
         val groups = normalizeSupersets(rows.map { it.supersetGroup })
         var position = dao.maxPosition(date)
         val entryIds = rows.map { row ->
             position += 1
             dao.insertEntry(
-                ExerciseEntry(uuid = UUID.randomUUID().toString(), exerciseId = row.exerciseId, date = date, position = position),
+                ExerciseEntry(
+                    uuid = UUID.randomUUID().toString(),
+                    exerciseId = row.exerciseId,
+                    date = date,
+                    position = position,
+                    routineRun = run,
+                    routineName = name,
+                ),
             )
         }
         entryIds.indices.filter { groups[it] != null }.groupBy { groups[it] }.values.forEach { members ->
@@ -209,7 +224,7 @@ class GymRepository(
             members.forEach { dao.insertMember(SupersetMember(groupId, entryIds[it], 0)) }
         }
         entryIds
-    }
+    }.also { if (it.isNotEmpty()) onActivity(date) }
 
     suspend fun exercise(id: Long): Exercise? = dao.exercise(id)
     suspend fun muscleGroupsFor(id: Long): List<MuscleGroup> = sortGroups(dao.muscleGroupsFor(id).map { it.muscleGroup })
@@ -261,7 +276,7 @@ class GymRepository(
                 position = dao.maxPosition(date) + 1,
             ),
         )
-    }
+    }.also { onActivity(date) }
 
     suspend fun deleteEntry(entryId: Long) = db.withTransaction {
         val entry = dao.entry(entryId) ?: return@withTransaction
@@ -297,7 +312,7 @@ class GymRepository(
             )
             entry.date
         } ?: return
-        onSetLogged(date)
+        onActivity(date)
     }
 
     suspend fun updateSet(set: WorkoutSet, reps: Int, weightLb: Double) =

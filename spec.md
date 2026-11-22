@@ -44,7 +44,7 @@ Gym App is an offline-first Android app for logging strength workouts. For each 
 ```
 App launch
   └── Day Screen (opens on today)
-        ├── swipe left → previous day / swipe right → next day
+        ├── swipe right → previous day / swipe left → Food tab
         ├── Active Timer card (stopwatch, when running): pause/resume, stop
         ├── Exercise Entry (tap → expand/collapse set list)
         │     └── Set row (tap → edit/delete; long-press + drag → superset)
@@ -66,9 +66,8 @@ The app always opens to the current date.
 
 **Top app bar**
 - Shows the date, e.g. "Mon, Nov 16". When the date isn't today, a "Today" button jumps back to the current date.
-- **Swiping left** goes to the **previous** day. **Swiping right** goes to the **next** day. The days scroll as pages (a `HorizontalPager`), and the content follows the finger.
+- **Swiping right** goes to the **previous** day. **Swiping left** opens the Food tab (§4.1a). The pages follow the finger (a `HorizontalPager`).
 - **[ASSUMPTION]** Tapping the date opens a date picker for jumping to any day.
-- **[ASSUMPTION]** The user can swipe to future days, but a future day only shows the empty state until something is logged.
 - Past days can be viewed and edited the same way as today.
 
 **Active Timer card**
@@ -95,10 +94,11 @@ The app always opens to the current date.
 
 Two tabs sit centered at the top of the home screen: **Gym** (selected on launch; the Day screen described here) and **Food**. A **Settings** gear sits in the top-right corner of both tabs.
 
-**Swiping** moves along one line of pages: **Food ← Gym (today) → yesterday → the day before → …**
-- From Gym today, swipe right to open Food. From Food, swipe left (or press Back) to return to Gym.
-- From Gym, each left swipe goes back one day; right swipes come forward again, as far as today.
+**Swiping** matches the tab order (Food is to the right of Gym):
+- From **any** Gym day, swipe left to open Food. From Food, swipe right (or press Back) to return to Gym, which opens on today.
+- On Gym, each right swipe goes back one day. There is no swiping forward through days; use the **Today** button, the Gym tab or the date picker.
 - There are no future days. The date picker only offers today and earlier.
+- Implementation: three pages (Food, the day shown, the day before), re-centred after each step back.
 - Food currently shows today only.
 
 ### 4.2 Expanded Exercise — Set List
@@ -157,7 +157,7 @@ Settings is not in the menu; it's the gear icon at the top right.
 | Start Routine | Opens Start Routine (§4.11) |
 | Start Exercise | Opens the Exercise Picker (§4.6) |
 
-**Food tab** (§4.10), top to bottom: Analytics, Add Water, Add Meal, Add Weight.
+**Food tab** (§4.10), top to bottom: Analytics, Save, Add Weight, Add Meal, Add Water.
 
 Tapping outside the menu, or pressing Back, dismisses it.
 
@@ -251,6 +251,13 @@ The Food page shows today: a summary card (calories against the daily goal with 
 - **Water:** tiles Total and drinks (1 Day) or average per logged day; chart (1 Day: running total; 1 Week: a bar per day; Total: a line per day).
 - Averages use days that have entries, so unlogged days don't pull them down.
 
+**Saved items** (+ → Save): a named food (calories and macros) or drink (mL, optional calories and creatine) kept for one-tap logging. Data model v7 adds the `saved_item` table; saved items are included in backups.
+
+**Home-screen widget:** two buttons, **H₂O** and **Food**. Each opens a small popup:
+- **Add saved** drops down the saved drinks or foods; tap one to log it, long-press to delete it. The last row, **New saved drink / food**, opens the Save dialog; the popup stays open so the new item can be logged right away.
+- **Add new** opens the app on the Food tab with the water dialog or Add Meal.
+- The buttons fill the widget's height and are pill-shaped, so launchers that clip widgets to a pill (e.g. Niagara) don't round one side more than the other.
+
 Data model v3 added `body_weight`, `meal`, `water` and `supplement` tables. v4 adds `water.creatineG` and drops `supplement` (supplements were removed). Food data is included in backups, meal photos too.
 
 ### 4.11 Routines
@@ -269,6 +276,7 @@ A **routine** is a named list of exercises in a set order, e.g. "Push Day".
 - **Start Routine:** lists all routines with their exercises. Tapping one adds every exercise to the day being shown, in the routine's order, and opens the first. The routine's supersets become real supersets on that day, covering every set (from set 1), each with its own color. Long-press a routine to **Edit** or **Delete** it. Deleting a routine never touches logged workouts.
 - Routines, including their supersets, are included in export/import backups.
 - Data model v5 adds `routine_exercise.supersetGroup` (nullable INTEGER): consecutive rows with the same value form one superset.
+- Data model v6 adds `exercise_entry.routineRun` and `routineName`, so the day's list shows a divider labelled with the routine each group of entries came from.
 
 ---
 
@@ -416,7 +424,7 @@ This lets the user move their data to a new phone or restore it after a factory 
 ## 10. Acceptance Criteria (v1)
 
 1. Launching the app shows today's date and today's entries, or the empty state.
-2. Swiping left shows the previous day and swiping right shows the next day.
+2. Swiping right shows the previous day; swiping left opens the Food tab.
 3. A user can create an exercise with a name, one or more muscle groups and an optional photo. The photo appears on the right side of that exercise's row (initials if there's no photo), and it can be changed later.
 4. A user can add a library exercise to the day shown, then add, edit and delete sets with reps and weight in lb.
 5. Tapping an entry expands and collapses its set list.
@@ -440,7 +448,7 @@ This lets the user move their data to a new phone or restore it after a factory 
 ## 12. Open Questions
 
 Every question has been answered. A few smaller **[ASSUMPTION]** items remain in the spec, and none of them block starting work:
-- Tapping the date opens a date picker; future days can be browsed.
+- Tapping the date opens a date picker.
 - Rows can be reordered; recently used exercises appear first in the picker.
 - Collapsed rows auto-expand on hover during a drag.
 - "Save & add to this day" is on by default in New Exercise.

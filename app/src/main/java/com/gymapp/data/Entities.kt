@@ -71,6 +71,10 @@ data class ExerciseEntry(
     val exerciseId: Long,
     val date: LocalDate,
     val position: Int,
+    /** Shared by every entry added in one "Start Routine" tap; null when added on its own. */
+    val routineRun: String? = null,
+    /** Name of the routine at the time it was started, for the divider label. */
+    val routineName: String? = null,
 )
 
 @Entity(
@@ -131,6 +135,9 @@ data class SupersetMember(
     /** The set index at which this entry joined the superset; it covers every set from here on. */
     val startSetIndex: Int,
 )
+
+/** A set that matches an exercise's heaviest weight, oldest first. */
+data class TopSetRow(val exerciseId: Long, val setId: Long)
 
 /** Flat row used by analytics. */
 data class SetFact(

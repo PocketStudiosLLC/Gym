@@ -11,80 +11,132 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.LocalDate
 
-/** A running (or paused) stopwatch. Times are wall-clock millis so they survive process death. */
+/** Clock stops by itself when nothing is added or logged for this long. */
+const val IDLE_STOP_MS = 5 * 60 * 1000L
+
+/**
+ * The workout stopwatch. Times are wall-clock millis so they survive process death.
+ * [paused] means the clock isn't running; [stopped] additionally means the workout was ended
+ * (by the Stop button or by going idle), so there is no ongoing notification. The time stays
+ * on screen either way and picks up again when an exercise is added or a set is logged.
+ */
 data class StopwatchState(
     val startedAt: Long,
     val accumulatedMs: Long,
     val paused: Boolean,
+    val stopped: Boolean = false,
+    /** Epoch day the workout belongs to. */
+    val day: Long = LocalDate.now().toEpochDay(),
+    /** Last time an exercise was added, a set logged or the clock resumed. */
+    val lastActivityAt: Long = startedAt,
 ) {
+    val running: Boolean get() = !paused && !stopped
+
     fun elapsedMs(now: Long = System.currentTimeMillis()): Long =
-        accumulatedMs + if (paused) 0 else (now - startedAt).coerceAtLeast(0)
+        accumulatedMs + if (running) (now - startedAt).coerceAtLeast(0) else 0
+
+    /** When the idle rule stops this clock (only meaningful while running). */
+    val idleDeadline: Long get() = maxOf(startedAt, lastActivityAt) + IDLE_STOP_MS
+
+    fun frozenAt(at: Long, stop: Boolean) =
+        copy(startedAt = at, accumulatedMs = elapsedMs(at), paused = true, stopped = stop)
 }
 
 private val Context.timerStore by preferencesDataStore(name = "timer")
 
 /**
  * Single source of truth for the workout stopwatch. The UI observes [state];
- * [StopwatchService] mirrors it in an ongoing notification.
+ * [StopwatchService] mirrors it in an ongoing notification while it is not stopped.
  */
 class StopwatchController(private val context: Context, private val scope: CoroutineScope) {
     private val runningKey = booleanPreferencesKey("running")
     private val startedKey = longPreferencesKey("started_at")
     private val accKey = longPreferencesKey("accumulated")
     private val pausedKey = booleanPreferencesKey("paused")
-    private val autoDateKey = longPreferencesKey("auto_started_for")
+    private val stoppedKey = booleanPreferencesKey("stopped")
+    private val dayKey = longPreferencesKey("day")
+    private val activityKey = longPreferencesKey("last_activity")
 
     private val _state = MutableStateFlow<StopwatchState?>(null)
     val state: StateFlow<StopwatchState?> = _state.asStateFlow()
 
     private val mutex = Mutex()
 
-    /** Restores a stopwatch that was running before the process died. */
-    fun restore() {
+    init {
+        // Stop the clock once it has been idle for IDLE_STOP_MS.
         scope.launch {
-            val p = context.timerStore.data.first()
-            if (p[runningKey] == true) {
-                _state.value = StopwatchState(
-                    startedAt = p[startedKey] ?: System.currentTimeMillis(),
-                    accumulatedMs = p[accKey] ?: 0,
-                    paused = p[pausedKey] ?: false,
-                )
-                syncService()
+            _state.collectLatest { s ->
+                if (s == null || !s.running) return@collectLatest
+                delay((s.idleDeadline - System.currentTimeMillis()).coerceAtLeast(0))
+                update { cur ->
+                    val idle = cur != null && cur.running && System.currentTimeMillis() >= cur.idleDeadline
+                    if (idle) cur!!.frozenAt(cur.idleDeadline, stop = true) else cur
+                }
             }
         }
     }
 
-    fun start() = update { if (it == null) StopwatchState(System.currentTimeMillis(), 0, false) else it }
-
-    fun pause() = update { s ->
-        if (s == null || s.paused) s else StopwatchState(System.currentTimeMillis(), s.elapsedMs(), true)
+    /** Restores the stopwatch saved before the process died. */
+    fun restore() {
+        scope.launch {
+            val p = context.timerStore.data.first()
+            if (p[runningKey] != true) return@launch
+            val started = p[startedKey] ?: System.currentTimeMillis()
+            var s = StopwatchState(
+                startedAt = started,
+                accumulatedMs = p[accKey] ?: 0,
+                paused = p[pausedKey] ?: false,
+                stopped = p[stoppedKey] ?: false,
+                day = p[dayKey] ?: LocalDate.now().toEpochDay(),
+                lastActivityAt = p[activityKey] ?: started,
+            )
+            if (s.running && System.currentTimeMillis() >= s.idleDeadline) s = s.frozenAt(s.idleDeadline, stop = true)
+            // A finished workout from an earlier day isn't shown any more.
+            val next = if (s.stopped && s.day != LocalDate.now().toEpochDay()) null else s
+            mutex.withLock {
+                _state.value = next
+                persist(next)
+            }
+            syncService()
+        }
     }
 
-    fun resume() = update { s ->
-        if (s == null || !s.paused) s else s.copy(startedAt = System.currentTimeMillis(), paused = false)
-    }
+    fun pause() = update { s -> if (s == null || !s.running) s else s.frozenAt(System.currentTimeMillis(), stop = false) }
 
-    fun stop() = update { null }
+    fun resume() = update { s -> s?.let { resumed(it, System.currentTimeMillis()) } }
 
-    /** Starts the stopwatch the first time a set is logged on today's page (once per day). */
-    suspend fun onSetLogged(date: LocalDate) {
+    /** Ends the workout: the clock stops but its time stays on screen. */
+    fun stop() = update { s -> if (s == null || s.stopped) s else s.frozenAt(System.currentTimeMillis(), stop = true) }
+
+    private fun resumed(s: StopwatchState, now: Long): StopwatchState =
+        if (s.running) s.copy(lastActivityAt = now)
+        else s.copy(startedAt = now, paused = false, stopped = false, lastActivityAt = now)
+
+    /**
+     * An exercise was added or a set logged. On today's page this starts the stopwatch
+     * (fresh for a new day), restarts a paused or stopped one, and resets the idle countdown.
+     */
+    suspend fun onActivity(date: LocalDate) {
         val today = LocalDate.now()
         if (date != today) return
+        val now = System.currentTimeMillis()
         mutex.withLock {
-            val p = context.timerStore.data.first()
-            if (p[autoDateKey] == today.toEpochDay()) return
-            context.timerStore.edit { it[autoDateKey] = today.toEpochDay() }
-            if (_state.value == null) {
-                val s = StopwatchState(System.currentTimeMillis(), 0, false)
-                _state.value = s
-                persist(s)
+            val cur = _state.value
+            val next = if (cur == null || cur.day != today.toEpochDay()) {
+                StopwatchState(startedAt = now, accumulatedMs = 0, paused = false, day = today.toEpochDay(), lastActivityAt = now)
+            } else {
+                resumed(cur, now)
             }
+            _state.value = next
+            persist(next)
         }
         syncService()
     }
@@ -104,21 +156,25 @@ class StopwatchController(private val context: Context, private val scope: Corou
         context.timerStore.edit { p ->
             if (s == null) {
                 p[runningKey] = false
-                p.remove(startedKey)
-                p.remove(accKey)
+                listOf(startedKey, accKey, dayKey, activityKey).forEach { p.remove(it) }
                 p.remove(pausedKey)
+                p.remove(stoppedKey)
             } else {
                 p[runningKey] = true
                 p[startedKey] = s.startedAt
                 p[accKey] = s.accumulatedMs
                 p[pausedKey] = s.paused
+                p[stoppedKey] = s.stopped
+                p[dayKey] = s.day
+                p[activityKey] = s.lastActivityAt
             }
         }
     }
 
     private fun syncService() {
-        val intent = Intent(context, StopwatchService::class.java).setAction(StopwatchService.ACTION_REFRESH)
-        if (_state.value != null) {
+        val s = _state.value
+        if (s != null && !s.stopped) {
+            val intent = Intent(context, StopwatchService::class.java).setAction(StopwatchService.ACTION_REFRESH)
             runCatching { ContextCompat.startForegroundService(context, intent) }
         } else {
             context.stopService(Intent(context, StopwatchService::class.java))

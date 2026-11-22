@@ -46,6 +46,27 @@ data class WaterLog(
     @ColumnInfo(defaultValue = "0") val creatineG: Double = 0.0,
 )
 
+/** Whether a saved item logs as a meal or as a drink (water log). */
+enum class SavedKind { FOOD, DRINK }
+
+/** A food or drink the user eats regularly, saved so it can be logged again in one tap. */
+@Entity(tableName = "saved_item", indices = [Index(value = ["uuid"], unique = true)])
+data class SavedItem(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uuid: String,
+    val kind: SavedKind,
+    val name: String,
+    val createdAt: Long,
+    val calories: Int,
+    /** Food only. */
+    val fatG: Double = 0.0,
+    val proteinG: Double = 0.0,
+    val carbsG: Double = 0.0,
+    /** Drink only. */
+    val ml: Int = 0,
+    val creatineG: Double = 0.0,
+)
+
 @Dao
 interface FoodDao {
     @Query("SELECT * FROM body_weight ORDER BY loggedAt") fun observeWeights(): Flow<List<BodyWeight>>
@@ -55,6 +76,11 @@ interface FoodDao {
     @Query("SELECT * FROM body_weight") suspend fun allWeights(): List<BodyWeight>
     @Query("SELECT * FROM meal") suspend fun allMeals(): List<Meal>
     @Query("SELECT * FROM water") suspend fun allWater(): List<WaterLog>
+    @Query("SELECT * FROM saved_item ORDER BY name COLLATE NOCASE") fun observeSaved(): Flow<List<SavedItem>>
+    @Query("SELECT * FROM saved_item") suspend fun allSaved(): List<SavedItem>
+    @Insert suspend fun insertSaved(s: SavedItem): Long
+    @Query("DELETE FROM saved_item WHERE id = :id") suspend fun deleteSaved(id: Long)
+    @Query("DELETE FROM saved_item") suspend fun wipeSaved()
 
     @Insert suspend fun insertWeight(w: BodyWeight): Long
     @Insert suspend fun insertMeal(m: Meal): Long
