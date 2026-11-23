@@ -7,6 +7,7 @@ import androidx.room.Index
 import androidx.room.Insert
 import androidx.room.PrimaryKey
 import androidx.room.Query
+import androidx.room.Update
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 
@@ -85,6 +86,10 @@ interface FoodDao {
     @Insert suspend fun insertWeight(w: BodyWeight): Long
     @Insert suspend fun insertMeal(m: Meal): Long
     @Insert suspend fun insertWater(w: WaterLog): Long
+    @Update suspend fun updateWeight(w: BodyWeight)
+    @Update suspend fun updateMeal(m: Meal)
+    @Update suspend fun updateWater(w: WaterLog)
+    @Query("SELECT * FROM meal WHERE id = :id") suspend fun meal(id: Long): Meal?
 
     @Query("DELETE FROM body_weight WHERE id = :id") suspend fun deleteWeight(id: Long)
     @Query("DELETE FROM meal WHERE id = :id") suspend fun deleteMeal(id: Long)

@@ -42,6 +42,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -55,6 +56,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import coil.compose.AsyncImage
@@ -65,10 +67,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
-/** Add Meal: optional photo and name, calories, and fat/protein/carbs in grams. */
+/**
+ * Add Meal: optional photo and name, calories, and fat/protein/carbs in grams.
+ * With [mealId], edits that meal instead (same fields, its date and time are kept).
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AddMealScreen(onDone: () -> Unit) {
+fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
     val context = LocalContext.current
     val app = context.container
     val scope = rememberCoroutineScope()
@@ -81,13 +86,31 @@ fun AddMealScreen(onDone: () -> Unit) {
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
     var pendingCameraUri by rememberSaveable { mutableStateOf<String?>(null) }
     var saving by remember { mutableStateOf(false) }
+    /** Editing: the meal's photo as saved, which must survive cancel and is only dropped on save. */
+    var originalPhoto by rememberSaveable { mutableStateOf<String?>(null) }
+    var loaded by rememberSaveable { mutableStateOf(mealId == null) }
+
+    LaunchedEffect(mealId) {
+        if (mealId == null || loaded) return@LaunchedEffect
+        val m = app.food.meal(mealId)
+        if (m == null) { onDone(); return@LaunchedEffect }
+        name = m.name
+        calories = m.calories.toString()
+        fun g(v: Double) = if (v == 0.0) "" else formatGrams(v)
+        protein = g(m.proteinG)
+        carbs = g(m.carbsG)
+        fat = g(m.fatG)
+        photo = m.photoPath
+        originalPhoto = m.photoPath
+        loaded = true
+    }
 
     fun grams(s: String): Double? = if (s.isBlank()) 0.0 else s.replace(',', '.').toDoubleOrNull()?.takeIf { it >= 0 }
     val cal = calories.toIntOrNull()?.takeIf { it >= 0 }
-    val canSave = cal != null && grams(fat) != null && grams(protein) != null && grams(carbs) != null && !saving
+    val canSave = loaded && cal != null && grams(fat) != null && grams(protein) != null && grams(carbs) != null && !saving
 
     fun setPhoto(path: String?) {
-        app.photos.delete(photo)
+        if (photo != originalPhoto) app.photos.delete(photo)
         photo = path
     }
     fun importUri(uri: Uri) {
@@ -111,7 +134,7 @@ fun AddMealScreen(onDone: () -> Unit) {
     val pickImage = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri -> if (uri != null) importUri(uri) }
 
     fun cancel() {
-        app.photos.delete(photo)
+        if (photo != originalPhoto) app.photos.delete(photo)
         onDone()
     }
     BackHandler { cancel() }
@@ -119,7 +142,10 @@ fun AddMealScreen(onDone: () -> Unit) {
     fun save() {
         saving = true
         scope.launch {
-            app.write { app.food.addMeal(name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!) }
+            app.write {
+                if (mealId == null) app.food.addMeal(name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!)
+                else app.food.updateMeal(mealId, name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!)
+            }
             onDone()
         }
     }
@@ -127,7 +153,7 @@ fun AddMealScreen(onDone: () -> Unit) {
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Add Meal") },
+                title = { Text(if (mealId == null) "Add Meal" else "Edit Meal") },
                 navigationIcon = { IconButton(onClick = ::cancel) { Icon(Icons.Default.Close, "Cancel") } },
                 actions = { TextButton(enabled = canSave, onClick = ::save) { Text("Save") } },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -194,14 +220,14 @@ fun AddMealScreen(onDone: () -> Unit) {
                 onValueChange = { name = it },
                 label = { Text("Meal name (optional)") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences),
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
                 modifier = Modifier.fillMaxWidth(),
             )
             NumberField("Calories (kcal)", calories, { calories = it }, KeyboardType.Number, Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 NumberField("Protein (g)", protein, { protein = it }, KeyboardType.Decimal, Modifier.weight(1f))
                 NumberField("Carbs (g)", carbs, { carbs = it }, KeyboardType.Decimal, Modifier.weight(1f))
-                NumberField("Fat (g)", fat, { fat = it }, KeyboardType.Decimal, Modifier.weight(1f))
+                NumberField("Fat (g)", fat, { fat = it }, KeyboardType.Decimal, Modifier.weight(1f), ImeAction.Done)
             }
             Text(
                 "Leave a macro blank to count it as 0 g.",
@@ -214,13 +240,21 @@ fun AddMealScreen(onDone: () -> Unit) {
 }
 
 @Composable
-private fun NumberField(label: String, value: String, onChange: (String) -> Unit, kb: KeyboardType, modifier: Modifier) {
+private fun NumberField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    kb: KeyboardType,
+    modifier: Modifier,
+    /** Next moves to the following box; the last box uses Done to close the keyboard. */
+    ime: ImeAction = ImeAction.Next,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = { v -> if (v.length <= 7 && v.all { it.isDigit() || it == '.' || it == ',' }) onChange(v) },
         label = { Text(label) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = kb),
+        keyboardOptions = KeyboardOptions(keyboardType = kb, imeAction = ime),
         modifier = modifier,
     )
 }

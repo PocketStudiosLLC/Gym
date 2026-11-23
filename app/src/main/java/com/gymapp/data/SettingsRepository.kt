@@ -2,6 +2,7 @@ package com.gymapp.data
 
 import android.content.Context
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -57,6 +58,8 @@ data class Profile(
 data class AppSettings(
     val mode: ThemeMode = ThemeMode.DARK,
     val color: ThemeColor = ThemeColor.BLUE,
+    /** Show the phone's wallpaper behind the app. */
+    val wallpaper: Boolean = false,
 )
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -64,11 +67,13 @@ private val Context.settingsStore by preferencesDataStore(name = "settings")
 class SettingsRepository(private val context: Context) {
     private val modeKey = stringPreferencesKey("theme_mode")
     private val colorKey = stringPreferencesKey("theme_color")
+    private val wallpaperKey = booleanPreferencesKey("wallpaper_background")
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
         AppSettings(
             mode = p[modeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
             color = p[colorKey]?.let { runCatching { ThemeColor.valueOf(it) }.getOrNull() } ?: ThemeColor.BLUE,
+            wallpaper = p[wallpaperKey] ?: false,
         )
     }
 
@@ -116,4 +121,5 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setMode(mode: ThemeMode) = context.settingsStore.edit { it[modeKey] = mode.name }
     suspend fun setColor(color: ThemeColor) = context.settingsStore.edit { it[colorKey] = color.name }
+    suspend fun setWallpaper(on: Boolean) = context.settingsStore.edit { it[wallpaperKey] = on }
 }

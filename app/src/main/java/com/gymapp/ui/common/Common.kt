@@ -89,7 +89,7 @@ fun MuscleChips(groups: List<MuscleGroup>, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        groups.forEach { g ->
+        groups.sortedBy { it.label.lowercase() }.forEach { g ->
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = MaterialTheme.colorScheme.surfaceVariant,

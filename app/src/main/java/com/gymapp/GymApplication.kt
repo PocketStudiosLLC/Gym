@@ -26,7 +26,7 @@ class AppContainer(context: Context) {
     val settings = SettingsRepository(context)
     val photos = PhotoStore(context)
     val stopwatch = StopwatchController(context, appScope)
-    val repository = GymRepository(db) { date -> stopwatch.onActivity(date) }
+    val repository = GymRepository(db) { date, nextEntryId -> stopwatch.onActivity(date, nextEntryId) }
     val food = FoodRepository(db, photos)
     val backup = BackupManager(context, db, photos, settings)
 

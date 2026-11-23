@@ -42,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import com.gymapp.container
 import com.gymapp.data.SavedItem
@@ -103,7 +104,7 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
                     onValueChange = { name = it },
                     label = { Text("Name") },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                    keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words, imeAction = ImeAction.Next),
                     modifier = Modifier.fillMaxWidth(),
                 )
                 when (kind) {
@@ -114,7 +115,7 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Field("Carbs (g)", carbs, { carbs = it }, KeyboardType.Decimal, Modifier.weight(1f))
-                            Field("Fat (g)", fat, { fat = it }, KeyboardType.Decimal, Modifier.weight(1f))
+                            Field("Fat (g)", fat, { fat = it }, KeyboardType.Decimal, Modifier.weight(1f), ImeAction.Done)
                         }
                         Text(
                             "Leave a macro blank to count it as 0 g.",
@@ -126,7 +127,7 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
                         Field("Amount (mL)", ml, { ml = it }, KeyboardType.Number, Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Field("Calories", calories, { calories = it }, KeyboardType.Number, Modifier.weight(1f))
-                            Field("Creatine (g)", creatine, { creatine = it }, KeyboardType.Decimal, Modifier.weight(1f))
+                            Field("Creatine (g)", creatine, { creatine = it }, KeyboardType.Decimal, Modifier.weight(1f), ImeAction.Done)
                         }
                         Text(
                             "Calories and creatine are optional.",
@@ -155,13 +156,21 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
 }
 
 @Composable
-private fun Field(label: String, value: String, onChange: (String) -> Unit, kb: KeyboardType, modifier: Modifier) {
+private fun Field(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    kb: KeyboardType,
+    modifier: Modifier,
+    /** Next moves to the following box; the last box uses Done to close the keyboard. */
+    ime: ImeAction = ImeAction.Next,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = { v -> if (v.length <= 7 && v.all { it.isDigit() || it == '.' || it == ',' }) onChange(v) },
         label = { Text(label) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = kb),
+        keyboardOptions = KeyboardOptions(keyboardType = kb, imeAction = ime),
         modifier = modifier,
     )
 }

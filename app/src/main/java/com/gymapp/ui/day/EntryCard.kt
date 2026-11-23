@@ -22,7 +22,13 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Link
@@ -51,9 +57,9 @@ import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
@@ -86,10 +92,8 @@ import com.gymapp.data.WorkoutSet
 import com.gymapp.ui.common.ExerciseThumb
 import com.gymapp.ui.common.MuscleChips
 import com.gymapp.ui.common.formatWeight
+import com.gymapp.ui.common.TrophyIcon
 import com.gymapp.ui.theme.supersetColor
-
-/** Marks the set holding an exercise's heaviest weight. */
-private val StarGold = Color(0xFFFFC107)
 
 data class EntryActions(
     val onToggle: () -> Unit,
@@ -100,7 +104,10 @@ data class EntryActions(
     val onMoveUp: (() -> Unit)?,
     val onMoveDown: (() -> Unit)?,
     val onRemoveFromSuperset: () -> Unit,
-    val onDelete: () -> Unit,
+    /** "Delete" from the menu: starts picking exercises and sets to delete, with this one picked. */
+    val onStartDelete: () -> Unit,
+    val onToggleSelectEntry: () -> Unit,
+    val onToggleSelectSet: (WorkoutSet) -> Unit,
     val onDrop: (SetKey, SetKey) -> Unit,
 )
 
@@ -114,8 +121,12 @@ fun EntryCard(
     onFocusHandled: () -> Unit,
     expanded: Boolean,
     drag: SetDragState,
+    /** Non-null while picking things to delete. */
+    selection: DeleteSelection?,
     actions: EntryActions,
 ) {
+    val selecting = selection != null
+    val entrySelected = selection != null && item.entry.id in selection.entries
     val ss = item.superset
     val ssColor = ss?.let { supersetColor(it.colorIndex) }
     var menuOpen by remember { mutableStateOf(false) }
@@ -131,7 +142,11 @@ fun EntryCard(
         modifier = Modifier
             .fillMaxWidth()
             .then(
-                if (hoverHeader) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CardDefaults.shape) else Modifier,
+                when {
+                    entrySelected -> Modifier.border(2.dp, MaterialTheme.colorScheme.error, CardDefaults.shape)
+                    hoverHeader -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CardDefaults.shape)
+                    else -> Modifier
+                },
             ),
     ) {
         // Superset color bar down the whole left edge of the card.
@@ -147,13 +162,18 @@ fun EntryCard(
                             .fillMaxWidth()
                             .onGloballyPositioned { drag.entryTargets[item.entry.id] = it.boundsInRoot() }
                             .combinedClickable(
-                                onClick = actions.onToggle,
-                                onLongClick = { menuOpen = true },
+                                onClick = if (selecting) actions.onToggleSelectEntry else actions.onToggle,
+                                onClickLabel = if (selecting) (if (entrySelected) "Unselect" else "Select") else null,
+                                onLongClick = if (selecting) null else ({ menuOpen = true }),
                                 onLongClickLabel = "Entry options",
                             )
                             .padding(start = 14.dp, end = 12.dp, top = 12.dp, bottom = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        if (selecting) {
+                            SelectMark(entrySelected)
+                            Spacer(Modifier.width(12.dp))
+                        }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Text(
                                 item.exercise.name,
@@ -187,7 +207,11 @@ fun EntryCard(
                             Icons.Default.ExpandMore,
                             contentDescription = if (expanded) "Collapse" else "Expand",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.rotate(chevron),
+                            modifier = Modifier
+                                // While selecting, the header tap picks the exercise, so the chevron opens it.
+                                .then(if (selecting) Modifier.clip(CircleShape).clickable(onClick = actions.onToggle) else Modifier)
+                                .padding(4.dp)
+                                .rotate(chevron),
                         )
                         Spacer(Modifier.width(8.dp))
                         ExerciseThumb(item.exercise.name, item.exercise.photoPath)
@@ -211,11 +235,13 @@ fun EntryCard(
                                 inSuperset = item.isInSuperset(set),
                                 ssColor = ssColor,
                                 drag = drag,
-                                onTap = { actions.onEditSet(set) },
+                                selecting = selecting,
+                                selected = entrySelected || (selection != null && set.id in selection.sets),
+                                onTap = { if (selecting) actions.onToggleSelectSet(set) else actions.onEditSet(set) },
                                 onDrop = actions.onDrop,
                             )
                         }
-                        QuickAddSet(
+                        if (!selecting) QuickAddSet(
                             entryId = item.entry.id,
                             lastSet = item.sets.lastOrNull(),
                             requestFocus = requestFocus,
@@ -268,6 +294,14 @@ private fun QuickAddSet(
     LaunchedEffect(focused) {
         if (!focused) return@LaunchedEffect
         snapshotFlow { imeBottom.getBottom(density) }.collect { bringIntoView.bringIntoView() }
+    }
+
+    // Adding a set inserts its row above this one, pushing the boxes down — often under the keyboard.
+    // Once the new row is laid out, scroll back so the row being typed in sits just above the keyboard.
+    LaunchedEffect(lastSet?.id) {
+        if (!focused) return@LaunchedEffect
+        withFrameNanos { }
+        bringIntoView.bringIntoView()
     }
 
     Row(
@@ -346,9 +380,9 @@ private fun EntryMenu(open: Boolean, inSuperset: Boolean, actions: EntryActions,
             )
         }
         DropdownMenuItem(
-            text = { Text("Delete entry", color = MaterialTheme.colorScheme.error) },
+            text = { Text("Delete…", color = MaterialTheme.colorScheme.error) },
             leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
-            onClick = { onClose(); actions.onDelete() },
+            onClick = { onClose(); actions.onStartDelete() },
         )
     }
 }
@@ -361,6 +395,8 @@ private fun SetRow(
     inSuperset: Boolean,
     ssColor: Color?,
     drag: SetDragState,
+    selecting: Boolean,
+    selected: Boolean,
     onTap: () -> Unit,
     onDrop: (SetKey, SetKey) -> Unit,
 ) {
@@ -376,6 +412,7 @@ private fun SetRow(
     DisposableEffect(key) { onDispose { drag.setTargets.remove(key) } }
 
     val tint = when {
+        selected -> MaterialTheme.colorScheme.error.copy(alpha = 0.15f)
         isTarget -> MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)
         inSuperset && ssColor != null -> ssColor.copy(alpha = 0.12f)
         else -> Color.Transparent
@@ -391,7 +428,12 @@ private fun SetRow(
                 coords = it
                 drag.setTargets[key] = it.boundsInRoot()
             }
-            .pointerInput(key) {
+            .pointerInput(key, selecting) {
+                // No dragging into supersets while picking sets to delete.
+                if (selecting) {
+                    detectTapGestures(onTap = { tap() })
+                    return@pointerInput
+                }
                 detectTapOrLongPressDrag(
                     coordinates = { coords },
                     onTap = { tap() },
@@ -411,7 +453,8 @@ private fun SetRow(
             }
             .semantics {
                 contentDescription = "Set ${set.setIndex}, ${formatWeight(set.weightLb)} pounds, ${set.reps} reps" +
-                    if (isTop) ", heaviest ever" else ""
+                    (if (isTop) ", heaviest ever" else "") +
+                    (if (selecting) (if (selected) ", selected" else ", not selected") else "")
             },
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -436,7 +479,12 @@ private fun SetRow(
         Text("× ${set.reps}", style = MaterialTheme.typography.titleMedium)
         if (isTop) {
             Spacer(Modifier.width(8.dp))
-            Icon(Icons.Default.Star, contentDescription = null, tint = StarGold, modifier = Modifier.size(20.dp))
+            Icon(
+                TrophyIcon,
+                contentDescription = null,
+                tint = if (inSuperset && ssColor != null) ssColor else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(20.dp),
+            )
         }
         Spacer(Modifier.weight(1f))
         if (inSuperset && ssColor != null) {
@@ -449,5 +497,18 @@ private fun SetRow(
                 Text("SS", style = MaterialTheme.typography.labelSmall, color = ssColor, fontWeight = FontWeight.Bold)
             }
         }
+        if (selecting) {
+            SelectMark(selected, Modifier.padding(end = 12.dp))
+        }
     }
+}
+
+@Composable
+private fun SelectMark(selected: Boolean, modifier: Modifier = Modifier) {
+    Icon(
+        if (selected) Icons.Default.CheckCircle else Icons.Default.RadioButtonUnchecked,
+        contentDescription = null,
+        tint = if (selected) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.size(22.dp),
+    )
 }

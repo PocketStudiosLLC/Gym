@@ -6,6 +6,7 @@ import androidx.core.content.ContextCompat
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,11 +23,21 @@ import java.time.LocalDate
 /** Clock stops by itself when nothing is added or logged for this long. */
 const val IDLE_STOP_MS = 5 * 60 * 1000L
 
+/** Activity this long after a workout was finished starts a new workout instead of reopening it. */
+const val NEW_WORKOUT_GAP_MS = 60 * 60 * 1000L
+
+/**
+ * An earlier workout today that was finished and followed by a new one.
+ * It holds the day's exercise entries with ids from [firstEntryId] up to the next workout's.
+ */
+data class FinishedWorkout(val elapsedMs: Long, val firstEntryId: Long)
+
 /**
  * The workout stopwatch. Times are wall-clock millis so they survive process death.
- * [paused] means the clock isn't running; [stopped] additionally means the workout was ended
- * (by the Stop button or by going idle), so there is no ongoing notification. The time stays
- * on screen either way and picks up again when an exercise is added or a set is logged.
+ * [paused] means the clock isn't running (the pause button); [stopped] means the workout was
+ * finished (the square button, or going idle), so there is no ongoing notification. The time
+ * stays on screen either way. Adding an exercise or logging a set picks the clock up again,
+ * except over [NEW_WORKOUT_GAP_MS] after finishing, which starts a new workout.
  */
 data class StopwatchState(
     val startedAt: Long,
@@ -37,6 +48,10 @@ data class StopwatchState(
     val day: Long = LocalDate.now().toEpochDay(),
     /** Last time an exercise was added, a set logged or the clock resumed. */
     val lastActivityAt: Long = startedAt,
+    /** This workout's exercises are the day's entries with ids from here on (ids only grow). */
+    val firstEntryId: Long = 0,
+    /** Today's earlier workouts, oldest first. */
+    val earlier: List<FinishedWorkout> = emptyList(),
 ) {
     val running: Boolean get() = !paused && !stopped
 
@@ -64,6 +79,9 @@ class StopwatchController(private val context: Context, private val scope: Corou
     private val stoppedKey = booleanPreferencesKey("stopped")
     private val dayKey = longPreferencesKey("day")
     private val activityKey = longPreferencesKey("last_activity")
+    private val firstEntryKey = longPreferencesKey("first_entry")
+    /** Earlier workouts as "elapsedMs:firstEntryId" pairs joined by ";". */
+    private val earlierKey = stringPreferencesKey("earlier")
 
     private val _state = MutableStateFlow<StopwatchState?>(null)
     val state: StateFlow<StopwatchState?> = _state.asStateFlow()
@@ -97,6 +115,11 @@ class StopwatchController(private val context: Context, private val scope: Corou
                 stopped = p[stoppedKey] ?: false,
                 day = p[dayKey] ?: LocalDate.now().toEpochDay(),
                 lastActivityAt = p[activityKey] ?: started,
+                firstEntryId = p[firstEntryKey] ?: 0,
+                earlier = p[earlierKey].orEmpty().split(';').mapNotNull { part ->
+                    val (ms, id) = part.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+                    FinishedWorkout(ms.toLongOrNull() ?: return@mapNotNull null, id.toLongOrNull() ?: return@mapNotNull null)
+                },
             )
             if (s.running && System.currentTimeMillis() >= s.idleDeadline) s = s.frozenAt(s.idleDeadline, stop = true)
             // A finished workout from an earlier day isn't shown any more.
@@ -113,8 +136,8 @@ class StopwatchController(private val context: Context, private val scope: Corou
 
     fun resume() = update { s -> s?.let { resumed(it, System.currentTimeMillis()) } }
 
-    /** Ends the workout: the clock stops but its time stays on screen. */
-    fun stop() = update { s -> if (s == null || s.stopped) s else s.frozenAt(System.currentTimeMillis(), stop = true) }
+    /** Finishes the workout: the clock stops but its time stays on screen. */
+    fun finish() = update { s -> if (s == null || s.stopped) s else s.frozenAt(System.currentTimeMillis(), stop = true) }
 
     private fun resumed(s: StopwatchState, now: Long): StopwatchState =
         if (s.running) s.copy(lastActivityAt = now)
@@ -122,18 +145,26 @@ class StopwatchController(private val context: Context, private val scope: Corou
 
     /**
      * An exercise was added or a set logged. On today's page this starts the stopwatch
-     * (fresh for a new day), restarts a paused or stopped one, and resets the idle countdown.
+     * (fresh for a new day), restarts a paused or finished one, and resets the idle countdown.
+     * Over [NEW_WORKOUT_GAP_MS] after finishing, the finished workout is set aside and a new one
+     * starts with the entries from [nextEntryId] on (the first entry just added, or the next id).
      */
-    suspend fun onActivity(date: LocalDate) {
+    suspend fun onActivity(date: LocalDate, nextEntryId: Long) {
         val today = LocalDate.now()
         if (date != today) return
         val now = System.currentTimeMillis()
         mutex.withLock {
             val cur = _state.value
-            val next = if (cur == null || cur.day != today.toEpochDay()) {
-                StopwatchState(startedAt = now, accumulatedMs = 0, paused = false, day = today.toEpochDay(), lastActivityAt = now)
-            } else {
-                resumed(cur, now)
+            val next = when {
+                cur == null || cur.day != today.toEpochDay() ->
+                    StopwatchState(startedAt = now, accumulatedMs = 0, paused = false, day = today.toEpochDay(), lastActivityAt = now)
+                // cur.startedAt is when it was finished.
+                cur.stopped && now - cur.startedAt >= NEW_WORKOUT_GAP_MS -> StopwatchState(
+                    startedAt = now, accumulatedMs = 0, paused = false, day = cur.day, lastActivityAt = now,
+                    firstEntryId = nextEntryId.coerceAtLeast(cur.firstEntryId),
+                    earlier = cur.earlier + FinishedWorkout(cur.elapsedMs(now), cur.firstEntryId),
+                )
+                else -> resumed(cur, now)
             }
             _state.value = next
             persist(next)
@@ -156,7 +187,8 @@ class StopwatchController(private val context: Context, private val scope: Corou
         context.timerStore.edit { p ->
             if (s == null) {
                 p[runningKey] = false
-                listOf(startedKey, accKey, dayKey, activityKey).forEach { p.remove(it) }
+                listOf(startedKey, accKey, dayKey, activityKey, firstEntryKey).forEach { p.remove(it) }
+                p.remove(earlierKey)
                 p.remove(pausedKey)
                 p.remove(stoppedKey)
             } else {
@@ -167,6 +199,8 @@ class StopwatchController(private val context: Context, private val scope: Corou
                 p[stoppedKey] = s.stopped
                 p[dayKey] = s.day
                 p[activityKey] = s.lastActivityAt
+                p[firstEntryKey] = s.firstEntryId
+                p[earlierKey] = s.earlier.joinToString(";") { "${it.elapsedMs}:${it.firstEntryId}" }
             }
         }
     }

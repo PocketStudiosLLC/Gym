@@ -74,10 +74,20 @@ fun ExercisePickerScreen(
     var toDelete by remember { mutableStateOf<LibraryExercise?>(null) }
     val scope = rememberCoroutineScope()
 
-    val shown = library.orEmpty().filter { item ->
-        (filter == null || filter in item.muscleGroups) &&
-            (query.isBlank() || item.exercise.name.contains(query.trim(), ignoreCase = true))
-    }
+    val shown = library.orEmpty()
+        .filter { item ->
+            (filter == null || filter in item.muscleGroups) &&
+                (query.isBlank() || item.exercise.name.contains(query.trim(), ignoreCase = true))
+        }
+        .sortedBy { it.exercise.name.lowercase() }
+    // "All" groups exercises under each of their muscle groups, groups in alphabetical order.
+    // Exercises with no muscle group go under "Other" at the end.
+    val sections: List<Pair<MuscleGroup?, List<LibraryExercise>>> =
+        if (filter != null) listOf(filter to shown)
+        else MuscleGroup.alphabetical
+            .map { g -> g to shown.filter { g in it.muscleGroups } }
+            .plus(null to shown.filter { it.muscleGroups.isEmpty() })
+            .filter { it.second.isNotEmpty() }
 
     Scaffold(
         topBar = {
@@ -107,7 +117,7 @@ fun ExercisePickerScreen(
                 item {
                     FilterChip(selected = filter == null, onClick = { filter = null }, label = { Text("All") })
                 }
-                items(MuscleGroup.entries) { g ->
+                items(MuscleGroup.alphabetical) { g ->
                     FilterChip(
                         selected = filter == g,
                         onClick = { filter = if (filter == g) null else g },
@@ -130,19 +140,32 @@ fun ExercisePickerScreen(
                         )
                     }
                 }
-                items(shown, key = { it.exercise.id }) { item ->
-                    PickerRow(
-                        item = item,
-                        onClick = {
-                            scope.launch {
-                                val id = app.write { app.repository.addEntry(date, item.exercise.id) }
-                                app.expand(id)
-                                onAdded()
-                            }
-                        },
-                        onEdit = { onEdit(item.exercise.id) },
-                        onDelete = { toDelete = item },
-                    )
+                sections.forEach { (group, exercises) ->
+                    if (filter == null) {
+                        item(key = "header-${group?.name ?: "other"}") {
+                            Text(
+                                group?.label ?: "Other",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 4.dp),
+                            )
+                        }
+                    }
+                    items(exercises, key = { "${group?.name ?: "other"}-${it.exercise.id}" }) { item ->
+                        PickerRow(
+                            item = item,
+                            onClick = {
+                                scope.launch {
+                                    val id = app.write { app.repository.addEntry(date, item.exercise.id) }
+                                    app.expand(id)
+                                    onAdded()
+                                }
+                            },
+                            onEdit = { onEdit(item.exercise.id) },
+                            onDelete = { toDelete = item },
+                        )
+                    }
                 }
                 item {
                     OutlinedButton(

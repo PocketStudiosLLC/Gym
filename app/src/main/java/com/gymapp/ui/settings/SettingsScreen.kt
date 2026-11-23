@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
@@ -38,6 +39,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.Switch
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.Tab
@@ -175,7 +177,17 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                     }
                 }
             }
-
+            Spacer(Modifier.padding(8.dp))
+            ListItem(
+                headlineContent = { Text("Use phone background") },
+                supportingContent = { Text("Show your wallpaper behind the app") },
+                leadingContent = { Icon(Icons.Default.Wallpaper, null) },
+                trailingContent = {
+                    Switch(checked = settings.wallpaper, onCheckedChange = { on -> scope.launch { app.settings.setWallpaper(on) } })
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { scope.launch { app.settings.setWallpaper(!settings.wallpaper) } },
+            )
         }
         SettingsTab.DATA -> Column(
             Modifier

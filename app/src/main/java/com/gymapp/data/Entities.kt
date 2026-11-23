@@ -20,6 +20,12 @@ enum class MuscleGroup(val label: String) {
     CALVES("Calves"),
     FULL_BODY("Full Body"),
     CARDIO("Cardio"),
+    ;
+
+    companion object {
+        /** All groups in alphabetical order of their labels, for display. */
+        val alphabetical: List<MuscleGroup> = entries.sortedBy { it.label.lowercase() }
+    }
 }
 
 @Entity(

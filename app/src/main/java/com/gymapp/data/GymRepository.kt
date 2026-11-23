@@ -74,7 +74,8 @@ data class DeletedSet(val set: WorkoutSet, val supersets: SupersetSnapshot)
 class GymRepository(
     private val db: GymDatabase,
     /** Called after an exercise is added or a set is logged, with the day it happened on. */
-    private val onActivity: suspend (LocalDate) -> Unit,
+    /** An exercise was added or a set logged; gets the first new entry id (or the next id after a set). */
+    private val onActivity: suspend (LocalDate, Long) -> Unit,
 ) {
     private val dao = db.dao()
 
@@ -224,7 +225,7 @@ class GymRepository(
             members.forEach { dao.insertMember(SupersetMember(groupId, entryIds[it], 0)) }
         }
         entryIds
-    }.also { if (it.isNotEmpty()) onActivity(date) }
+    }.also { if (it.isNotEmpty()) onActivity(date, it.min()) }
 
     suspend fun exercise(id: Long): Exercise? = dao.exercise(id)
     suspend fun muscleGroupsFor(id: Long): List<MuscleGroup> = sortGroups(dao.muscleGroupsFor(id).map { it.muscleGroup })
@@ -276,12 +277,23 @@ class GymRepository(
                 position = dao.maxPosition(date) + 1,
             ),
         )
-    }.also { onActivity(date) }
+    }.also { onActivity(date, it) }
 
     suspend fun deleteEntry(entryId: Long) = db.withTransaction {
         val entry = dao.entry(entryId) ?: return@withTransaction
         dao.deleteEntry(entry)
         cleanupGroups(entry.date)
+    }
+
+    /**
+     * Deletes several entries and sets together. Sets belonging to a deleted entry go with it;
+     * the remaining sets are deleted highest index first so earlier indices stay valid.
+     */
+    suspend fun deleteMany(entryIds: Set<Long>, sets: Collection<WorkoutSet>) = db.withTransaction {
+        entryIds.forEach { deleteEntry(it) }
+        sets.filter { it.entryId !in entryIds }
+            .groupBy { it.entryId }
+            .forEach { (_, group) -> group.sortedByDescending { it.setIndex }.forEach { deleteSet(it) } }
     }
 
     /** Moves an entry up (delta = -1) or down (delta = +1) in its day's list. */
@@ -312,7 +324,7 @@ class GymRepository(
             )
             entry.date
         } ?: return
-        onActivity(date)
+        onActivity(date, dao.maxEntryId() + 1)
     }
 
     suspend fun updateSet(set: WorkoutSet, reps: Int, weightLb: Double) =

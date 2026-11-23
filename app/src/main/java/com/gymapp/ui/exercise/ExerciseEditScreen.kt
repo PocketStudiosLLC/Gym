@@ -213,7 +213,7 @@ fun ExerciseEditScreen(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MuscleGroup.entries.forEach { g ->
+                    MuscleGroup.alphabetical.forEach { g ->
                         FilterChip(
                             selected = g in groups,
                             onClick = { groups = if (g in groups) groups - g else groups + g },

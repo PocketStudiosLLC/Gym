@@ -77,6 +77,9 @@ interface GymDao {
     @Query("SELECT COALESCE(MAX(position), -1) FROM exercise_entry WHERE date = :date")
     suspend fun maxPosition(date: LocalDate): Int
 
+    @Query("SELECT COALESCE(MAX(id), 0) FROM exercise_entry")
+    suspend fun maxEntryId(): Long
+
     @Insert suspend fun insertEntry(e: ExerciseEntry): Long
     @Update suspend fun updateEntries(e: List<ExerciseEntry>)
     @Delete suspend fun deleteEntry(e: ExerciseEntry)

@@ -127,6 +127,8 @@ data class BMember(val entryUuid: String, val startSetIndex: Int)
 data class BPreferences(
     val themeMode: String,
     val themeColor: String,
+    /** Added in app 0.1.3; older backups leave it null and the phone's setting is kept. */
+    val wallpaper: Boolean? = null,
     val calorieGoal: Int? = null,
     val heightFt: Int? = null,
     val heightIn: Double? = null,
@@ -216,7 +218,7 @@ class BackupManager(
             },
             preferences = settings.currentProfile().let { pr ->
                 BPreferences(
-                    prefs.mode.name, prefs.color.name,
+                    prefs.mode.name, prefs.color.name, wallpaper = prefs.wallpaper,
                     calorieGoal = pr.calorieGoal, heightFt = pr.heightFt, heightIn = pr.heightIn,
                     weightLb = pr.weightLb, age = pr.age, sex = pr.sex?.name,
                 )
@@ -441,6 +443,7 @@ class BackupManager(
             photos.photoDir.listFiles()?.filter { it.absolutePath !in keep }?.forEach { it.delete() }
             runCatching { settings.setMode(ThemeMode.valueOf(d.preferences.themeMode)) }
             runCatching { settings.setColor(ThemeColor.valueOf(d.preferences.themeColor)) }
+            d.preferences.wallpaper?.let { settings.setWallpaper(it) }
             d.preferences.let { bp ->
                 // Older backups have no profile; keep what's on the phone in that case.
                 val hasProfile = listOf(bp.calorieGoal, bp.heightFt, bp.heightIn, bp.weightLb, bp.age, bp.sex).any { it != null }

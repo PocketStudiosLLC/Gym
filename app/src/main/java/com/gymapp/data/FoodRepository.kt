@@ -50,6 +50,21 @@ class FoodRepository(db: GymDatabase, private val photos: PhotoStore) {
 
     suspend fun deleteSaved(item: SavedItem) = dao.deleteSaved(item.id)
 
+    suspend fun updateWeight(w: BodyWeight, weightLb: Double) = dao.updateWeight(w.copy(weightLb = weightLb))
+    suspend fun updateWater(w: WaterLog, ml: Int, calories: Int, creatineG: Double) =
+        dao.updateWater(w.copy(ml = ml, calories = calories, creatineG = creatineG))
+
+    suspend fun meal(id: Long): Meal? = dao.meal(id)
+
+    /** Saves edits to a meal, keeping its date and time. A replaced or removed photo is deleted. */
+    suspend fun updateMeal(id: Long, name: String, photoPath: String?, calories: Int, fatG: Double, proteinG: Double, carbsG: Double) {
+        val old = dao.meal(id) ?: return
+        dao.updateMeal(
+            old.copy(name = name.trim(), photoPath = photoPath, calories = calories, fatG = fatG, proteinG = proteinG, carbsG = carbsG),
+        )
+        if (old.photoPath != photoPath) photos.delete(old.photoPath)
+    }
+
     suspend fun deleteWeight(w: BodyWeight) = dao.deleteWeight(w.id)
     suspend fun deleteWater(w: WaterLog) = dao.deleteWater(w.id)
     suspend fun deleteMeal(m: Meal) {

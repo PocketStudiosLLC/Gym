@@ -4,6 +4,9 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.Color
+import android.graphics.PixelFormat
+import android.graphics.drawable.ColorDrawable
+import android.view.WindowManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -44,6 +47,7 @@ class MainActivity : ComponentActivity() {
         // Read the theme before the first frame so the app never flashes the wrong colors.
         val initial = runBlocking { container.settings.current() }
         if (savedInstanceState == null) handleQuickAdd(intent)
+        showWallpaper(initial.wallpaper)
 
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(initial)
@@ -55,10 +59,24 @@ class MainActivity : ComponentActivity() {
                 }
                 enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
             }
-            GymTheme(settings.mode, settings.color) {
+            LaunchedEffect(settings.wallpaper) { showWallpaper(settings.wallpaper) }
+            GymTheme(settings.mode, settings.color, wallpaper = settings.wallpaper) {
                 NotificationPermissionPrompt()
                 AppNavigation()
             }
+        }
+    }
+
+    /** Lets the phone's wallpaper show through the window (no permission needed), or restores the plain background. */
+    private fun showWallpaper(on: Boolean) {
+        if (on) {
+            window.setFormat(PixelFormat.TRANSLUCENT) // an opaque surface would draw black over the wallpaper
+            window.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
+        } else {
+            window.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            window.setBackgroundDrawable(ColorDrawable(0xFF121212.toInt()))
+            window.setFormat(PixelFormat.OPAQUE)
         }
     }
 
@@ -105,6 +123,7 @@ object Routes {
     fun analytics(date: LocalDate) = "analytics/${date.toEpochDay()}"
     const val SETTINGS = "settings"
     const val ADD_MEAL = "food/meal/new"
+    fun editMeal(id: Long) = "food/meal/edit/$id"
     const val FOOD_ANALYTICS = "food/analytics"
     fun startRoutine(date: LocalDate) = "routines/${date.toEpochDay()}"
     const val NEW_ROUTINE = "routine/new"
@@ -131,6 +150,7 @@ private fun AppNavigation() {
                 onAnalytics = { nav.navigate(Routes.analytics(it)) },
                 onSettings = { nav.navigate(Routes.SETTINGS) },
                 onAddMeal = { nav.navigate(Routes.ADD_MEAL) },
+                onEditMeal = { nav.navigate(Routes.editMeal(it)) },
                 onFoodAnalytics = { nav.navigate(Routes.FOOD_ANALYTICS) },
             )
         }
@@ -206,6 +226,12 @@ private fun AppNavigation() {
         }
         composable(Routes.ADD_MEAL) {
             com.gymapp.ui.food.AddMealScreen(onDone = { nav.popBackStack() })
+        }
+        composable(
+            "food/meal/edit/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType }),
+        ) { back ->
+            com.gymapp.ui.food.AddMealScreen(mealId = back.arguments!!.getLong("id"), onDone = { nav.popBackStack() })
         }
         composable(Routes.FOOD_ANALYTICS) {
             com.gymapp.ui.food.FoodAnalyticsScreen(onBack = { nav.popBackStack() })

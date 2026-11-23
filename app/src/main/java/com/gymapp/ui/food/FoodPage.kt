@@ -49,11 +49,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.gymapp.container
+import com.gymapp.data.BodyWeight
 import com.gymapp.data.Meal
+import com.gymapp.data.WaterLog
 import com.gymapp.ui.common.formatWeight
 import com.gymapp.ui.common.write
 import com.gymapp.ui.day.ConfirmDialog
@@ -70,7 +73,7 @@ fun formatTime(millis: Long): String = Instant.ofEpochMilli(millis).atZone(ZoneI
 /** "32.5" → "32.5", "30.0" → "30" */
 fun formatGrams(g: Double): String = formatWeight(g)
 
-/** One row on the Food page; long-press to delete. */
+/** One row on the Food page; tap to edit, long-press to delete. */
 private data class FoodRow(
     val key: String,
     val icon: ImageVector,
@@ -79,12 +82,19 @@ private data class FoodRow(
     val time: Long,
     val photo: String?,
     val describe: String,
+    val edit: () -> Unit,
     val delete: suspend () -> Unit,
 )
 
+/** The water or weight entry whose edit dialog is open. */
+private sealed interface FoodEdit {
+    data class Water(val log: WaterLog) : FoodEdit
+    data class Weight(val log: BodyWeight) : FoodEdit
+}
+
 /** Today's food, water and weight log. */
 @Composable
-fun FoodPage(date: LocalDate) {
+fun FoodPage(date: LocalDate, onEditMeal: (Long) -> Unit) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     val meals by app.food.meals.collectAsState(initial = emptyList())
@@ -92,6 +102,7 @@ fun FoodPage(date: LocalDate) {
     val weights by app.food.weights.collectAsState(initial = emptyList())
     val profile by app.settings.profile.collectAsState(initial = com.gymapp.data.Profile())
     var toDelete by remember { mutableStateOf<FoodRow?>(null) }
+    var editing by remember { mutableStateOf<FoodEdit?>(null) }
 
     val dayMeals = meals.filter { it.date == date }
     val dayWater = water.filter { it.date == date }
@@ -100,11 +111,11 @@ fun FoodPage(date: LocalDate) {
     val rows = buildList {
         dayWeights.forEach { w ->
             add(FoodRow("w${w.id}", Icons.Default.MonitorWeight, "Weight", "${formatWeight(w.weightLb)} lb", w.loggedAt, null,
-                "weigh-in of ${formatWeight(w.weightLb)} lb") { app.food.deleteWeight(w) })
+                "weigh-in of ${formatWeight(w.weightLb)} lb", edit = { editing = FoodEdit.Weight(w) }) { app.food.deleteWeight(w) })
         }
         dayMeals.forEach { m ->
             add(FoodRow("m${m.id}", Icons.Default.Restaurant, m.name.ifBlank { "Meal" }, mealDetail(m), m.loggedAt, m.photoPath,
-                m.name.ifBlank { "this meal" }) { app.food.deleteMeal(m) })
+                m.name.ifBlank { "this meal" }, edit = { onEditMeal(m.id) }) { app.food.deleteMeal(m) })
         }
         dayWater.forEach { w ->
             add(FoodRow("h${w.id}", Icons.Default.WaterDrop, "Water", listOfNotNull(
@@ -112,7 +123,7 @@ fun FoodPage(date: LocalDate) {
                     "${w.calories} kcal".takeIf { w.calories > 0 },
                     "${formatGrams(w.creatineG)} g creatine".takeIf { w.creatineG > 0 },
                 ).joinToString(" · "),
-                w.loggedAt, null, "${w.ml} mL of water") { app.food.deleteWater(w) })
+                w.loggedAt, null, "${w.ml} mL of water", edit = { editing = FoodEdit.Water(w) }) { app.food.deleteWater(w) })
         }
     }.sortedBy { it.time }
 
@@ -144,6 +155,12 @@ fun FoodPage(date: LocalDate) {
             }
         }
         items(rows, key = { it.key }) { row -> LogRow(row, onLongPress = { toDelete = row }) }
+    }
+
+    when (val e = editing) {
+        is FoodEdit.Water -> WaterDialog(e.log, onDismiss = { editing = null })
+        is FoodEdit.Weight -> WeightDialog(e.log, onDismiss = { editing = null })
+        null -> Unit
     }
 
     toDelete?.let { row ->
@@ -237,7 +254,12 @@ private fun Stat(label: String, value: String, unit: String, modifier: Modifier)
 private fun LogRow(row: FoodRow, onLongPress: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().combinedClickable(onClick = {}, onLongClick = onLongPress, onLongClickLabel = "Delete"),
+        modifier = Modifier.fillMaxWidth().combinedClickable(
+            onClick = row.edit,
+            onClickLabel = "Edit",
+            onLongClick = onLongPress,
+            onLongClickLabel = "Delete",
+        ),
     ) {
         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(row.icon, null, tint = MaterialTheme.colorScheme.primary)
@@ -270,8 +292,10 @@ private fun EntryDialog(
     valid: (List<String>) -> Boolean,
     onDismiss: () -> Unit,
     onSave: (List<String>) -> Unit,
+    initial: List<String> = List(fields.size) { "" },
+    confirmLabel: String = "Add",
 ) {
-    var values by remember { mutableStateOf(List(fields.size) { "" }) }
+    var values by remember { mutableStateOf(initial) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     AlertDialog(
@@ -288,13 +312,15 @@ private fun EntryDialog(
                         keyboardOptions = KeyboardOptions(
                             keyboardType = kb,
                             capitalization = if (kb == KeyboardType.Text) KeyboardCapitalization.Words else KeyboardCapitalization.None,
+                            // The keyboard's check moves to the next box; on the last one it closes the keyboard.
+                            imeAction = if (i < fields.lastIndex) ImeAction.Next else ImeAction.Done,
                         ),
                         modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(focus) else Modifier),
                     )
                 }
             }
         },
-        confirmButton = { TextButton(enabled = valid(values), onClick = { onSave(values) }) { Text("Add") } },
+        confirmButton = { TextButton(enabled = valid(values), onClick = { onSave(values) }) { Text(confirmLabel) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
     )
 }
@@ -302,27 +328,38 @@ private fun EntryDialog(
 private fun String.num(): Double? = replace(',', '.').trim().toDoubleOrNull()
 
 @Composable
-fun AddWeightDialog(onDismiss: () -> Unit) {
+fun AddWeightDialog(onDismiss: () -> Unit) = WeightDialog(null, onDismiss)
+
+/** Adds a weigh-in, or edits [log] when given. */
+@Composable
+private fun WeightDialog(log: BodyWeight?, onDismiss: () -> Unit) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     EntryDialog(
-        title = "Add Weight",
+        title = if (log == null) "Add Weight" else "Edit Weight",
         fields = listOf(Triple("Weight (lb)", KeyboardType.Decimal, true)),
         valid = { v -> (v[0].num() ?: 0.0) > 0 },
         onDismiss = onDismiss,
+        initial = listOf(log?.let { formatWeight(it.weightLb) }.orEmpty()),
+        confirmLabel = if (log == null) "Add" else "Save",
         onSave = { v ->
             onDismiss()
-            scope.launch { app.write { app.food.addWeight(v[0].num()!!) } }
+            val lb = v[0].num()!!
+            scope.launch { app.write { if (log == null) app.food.addWeight(lb) else app.food.updateWeight(log, lb) } }
         },
     )
 }
 
 @Composable
-fun AddWaterDialog(onDismiss: () -> Unit) {
+fun AddWaterDialog(onDismiss: () -> Unit) = WaterDialog(null, onDismiss)
+
+/** Adds water, or edits [log] when given. */
+@Composable
+private fun WaterDialog(log: WaterLog?, onDismiss: () -> Unit) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()
     EntryDialog(
-        title = "Add Water",
+        title = if (log == null) "Add Water" else "Edit Water",
         fields = listOf(
             Triple("Amount (mL)", KeyboardType.Number, true),
             Triple("Calories", KeyboardType.Number, false),
@@ -334,9 +371,22 @@ fun AddWaterDialog(onDismiss: () -> Unit) {
                 (v[2].isBlank() || (v[2].num() ?: -1.0) >= 0)
         },
         onDismiss = onDismiss,
+        initial = listOf(
+            log?.ml?.toString().orEmpty(),
+            log?.calories?.takeIf { it > 0 }?.toString().orEmpty(),
+            log?.creatineG?.takeIf { it > 0 }?.let(::formatGrams).orEmpty(),
+        ),
+        confirmLabel = if (log == null) "Add" else "Save",
         onSave = { v ->
             onDismiss()
-            scope.launch { app.write { app.food.addWater(v[0].toInt(), v[1].toIntOrNull() ?: 0, v[2].num() ?: 0.0) } }
+            val ml = v[0].toInt()
+            val kcal = v[1].toIntOrNull() ?: 0
+            val creatine = v[2].num() ?: 0.0
+            scope.launch {
+                app.write {
+                    if (log == null) app.food.addWater(ml, kcal, creatine) else app.food.updateWater(log, ml, kcal, creatine)
+                }
+            }
         },
     )
 }

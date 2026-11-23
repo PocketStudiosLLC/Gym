@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Tab
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.SelectableDates
 import androidx.compose.material.icons.filled.FitnessCenter
@@ -49,7 +50,11 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
+import com.gymapp.timer.FinishedWorkout
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Insights
@@ -143,7 +148,7 @@ private data class FabAction(val label: String, val icon: ImageVector, val onCli
 private sealed interface DayDialog {
     data class EditSet(val entry: DayEntry, val set: WorkoutSet) : DayDialog
     data class SupersetPick(val entry: DayEntry, val set: WorkoutSet) : DayDialog
-    data class DeleteEntry(val entry: DayEntry) : DayDialog
+    data object DeleteSelected : DayDialog
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
@@ -156,6 +161,7 @@ fun DayScreen(
     onAnalytics: (LocalDate) -> Unit,
     onSettings: () -> Unit,
     onAddMeal: () -> Unit,
+    onEditMeal: (Long) -> Unit,
     onFoodAnalytics: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -176,6 +182,10 @@ fun DayScreen(
     val topSetIds by remember { app.repository.observeTopSetIds() }.collectAsState(initial = emptySet())
     val keyboardOpen = WindowInsets.isImeVisible
     val expanded by app.expandedEntries.collectAsState()
+    /** Non-null while picking exercises and sets to delete. */
+    var selection by remember { mutableStateOf<DeleteSelection?>(null) }
+    // Picking is for one day: leaving it (swiping days, switching tabs) drops the selection.
+    LaunchedEffect(currentDate, tab) { selection = null }
 
     fun showUndo(message: String, undo: suspend () -> Unit) {
         scope.launch {
@@ -213,6 +223,7 @@ fun DayScreen(
     }
 
     BackHandler(enabled = fabOpen) { fabOpen = false }
+    BackHandler(enabled = selection != null) { selection = null }
     // Back from Food returns to Gym.
     BackHandler(enabled = !fabOpen && tab == HomeTab.FOOD) { scope.launch { pager.animateScrollToPage(GYM_PAGE) } }
 
@@ -247,7 +258,25 @@ fun DayScreen(
                         },
                         onSettings = { fabOpen = false; onSettings() },
                     )
-                    Row(
+                    val sel = selection
+                    if (sel != null) {
+                        Row(
+                            Modifier.fillMaxWidth().height(56.dp).padding(start = 4.dp, end = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconButton(onClick = { selection = null }) { Icon(Icons.Default.Close, "Cancel") }
+                            Text(sel.label(), style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
+                            TextButton(
+                                onClick = { dialog = DayDialog.DeleteSelected },
+                                enabled = !sel.isEmpty,
+                                colors = ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            ) {
+                                Icon(Icons.Default.Delete, contentDescription = null)
+                                Spacer(Modifier.width(4.dp))
+                                Text("Delete")
+                            }
+                        }
+                    } else Row(
                         Modifier.fillMaxWidth().height(56.dp).padding(start = 16.dp, end = 8.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
@@ -285,7 +314,7 @@ fun DayScreen(
                     )
                 }
                 // Hidden while typing so it doesn't cover the weight/reps boxes above the keyboard.
-                if (!keyboardOpen) FabMenu(open = fabOpen, onToggle = { fabOpen = !fabOpen }, actions = actions)
+                if (!keyboardOpen && selection == null) FabMenu(open = fabOpen, onToggle = { fabOpen = !fabOpen }, actions = actions)
             },
             containerColor = MaterialTheme.colorScheme.background,
         ) { padding ->
@@ -302,7 +331,7 @@ fun DayScreen(
             ) { page ->
                 val date = dateForPage(gymDate, today, page)
                 if (page == FOOD_PAGE) {
-                    com.gymapp.ui.food.FoodPage(today)
+                    com.gymapp.ui.food.FoodPage(today, onEditMeal = { fabOpen = false; onEditMeal(it) })
                     return@HorizontalPager
                 }
                 DayPage(
@@ -327,7 +356,9 @@ fun DayScreen(
                             if (snap != null) showUndo("Removed from superset") { app.repository.restore(snap) }
                         }
                     },
-                    onDelete = { dialog = DayDialog.DeleteEntry(it) },
+                    selection = selection,
+                    onStartDelete = { id -> fabOpen = false; selection = DeleteSelection(entries = setOf(id)) },
+                    onSelection = { change -> selection = selection?.let(change) },
                     onDrop = onDrop,
                 )
             }
@@ -378,16 +409,25 @@ fun DayScreen(
                 onDrop(SetKey(d.entry.entry.id, d.set.setIndex), SetKey(entryId, setIndex))
             },
         )
-        is DayDialog.DeleteEntry -> ConfirmDialog(
-            title = "Delete ${d.entry.exercise.name}?",
-            message = "This removes the exercise and its ${d.entry.sets.size} set(s) from this day. The exercise stays in your library.",
-            confirmLabel = "Delete",
-            onDismiss = { dialog = null },
-            onConfirm = {
-                dialog = null
-                scope.launch { app.write { app.repository.deleteEntry(d.entry.entry.id) } }
-            },
-        )
+        DayDialog.DeleteSelected -> {
+            val sel = selection ?: DeleteSelection()
+            val names = entriesForDialogs.filter { it.entry.id in sel.entries }.map { it.exercise.name }
+            ConfirmDialog(
+                title = "Delete ${sel.label()}?",
+                message = buildString {
+                    if (names.isNotEmpty()) append("${names.joinToString(", ")} and all their sets will be removed from this day. ")
+                    if (sel.looseSets.isNotEmpty()) append("The selected sets will be removed. ")
+                    append("Exercises stay in your library.")
+                },
+                confirmLabel = "Delete",
+                onDismiss = { dialog = null },
+                onConfirm = {
+                    dialog = null
+                    selection = null
+                    scope.launch { app.write { app.repository.deleteMany(sel.entries, sel.looseSets) } }
+                },
+            )
+        }
         null -> Unit
     }
 
@@ -432,7 +472,9 @@ private fun DayPage(
     onEditExercise: (Long) -> Unit,
     onMove: (Long, Int) -> Unit,
     onRemoveFromSuperset: (Long) -> Unit,
-    onDelete: (DayEntry) -> Unit,
+    selection: DeleteSelection?,
+    onStartDelete: (entryId: Long) -> Unit,
+    onSelection: ((DeleteSelection) -> DeleteSelection) -> Unit,
     onDrop: (SetKey, SetKey) -> Unit,
 ) {
     val app = LocalContext.current.container
@@ -472,6 +514,34 @@ private fun DayPage(
         }
     }
 
+    /** Earlier workouts (by index) whose exercises are shown. */
+    var openWorkouts by rememberSaveable(date) { mutableStateOf(emptySet<Int>()) }
+    val list = entries
+    // Today, after a workout was finished and a new one started, each earlier workout's
+    // exercises sit in a drop-down under its own finished timer, above the current timer.
+    val earlier = stopwatch?.takeIf { it.day == date.toEpochDay() }?.earlier.orEmpty()
+    val groups: List<List<DayEntry>> = when {
+        list == null -> emptyList()
+        earlier.isEmpty() -> listOf(list)
+        else -> {
+            val bounds = earlier.map { it.firstEntryId } + stopwatch!!.firstEntryId
+            bounds.indices.map { i ->
+                list.filter { e ->
+                    (i == 0 || e.entry.id >= bounds[i]) && (i == bounds.lastIndex || e.entry.id < bounds[i + 1])
+                }
+            }
+        }
+    }
+    val rows: List<DayRow> = buildList {
+        earlier.forEachIndexed { i, w ->
+            add(DayRow.Earlier(i, w))
+            if (i in openWorkouts) groups.getOrNull(i)?.forEach { add(DayRow.Entry(it, groups[i])) }
+        }
+        if (stopwatch != null) add(DayRow.Timer)
+        if (list != null && list.isEmpty()) add(DayRow.Empty)
+        groups.lastOrNull()?.forEach { add(DayRow.Entry(it, groups.last())) }
+    }
+
     LazyColumn(
         state = listState,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
@@ -480,55 +550,87 @@ private fun DayPage(
             .fillMaxSize()
             .onGloballyPositioned { listBounds = it.boundsInRoot() },
     ) {
-        if (stopwatch != null) {
-            item(key = "timer") { StopwatchCard(stopwatch, controller) }
-        }
-        val list = entries
-        if (list != null && list.isEmpty()) {
-            item(key = "empty") {
-                Text(
+        val dividers = groups.fold(emptyMap<Long, String>()) { acc, g -> acc + routineDividers(g) }
+        items(rows, key = { it.key }) { row ->
+            when (row) {
+                is DayRow.Earlier -> FinishedWorkoutCard(
+                    number = row.index + 1,
+                    workout = row.workout,
+                    exercises = groups.getOrNull(row.index)?.size ?: 0,
+                    open = row.index in openWorkouts,
+                    onToggle = {
+                        openWorkouts = if (row.index in openWorkouts) openWorkouts - row.index else openWorkouts + row.index
+                    },
+                )
+                DayRow.Timer -> StopwatchCard(stopwatch!!, controller, number = if (earlier.isEmpty()) null else earlier.size + 1)
+                DayRow.Empty -> Text(
                     "No exercises logged for this day.\nTap + to add one.",
                     textAlign = TextAlign.Center,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.fillMaxWidth().padding(top = 96.dp),
                 )
+                is DayRow.Entry -> {
+                    val item = row.item
+                    val group = row.group
+                    val all = list.orEmpty()
+                    val index = group.indexOf(item)
+                    // Move up/down stays inside this workout: jump to the neighbour in the group.
+                    fun moveTo(neighbour: DayEntry) = onMove(item.entry.id, all.indexOf(neighbour) - all.indexOf(item))
+                    dividers[item.entry.id]?.let { name -> RoutineDivider(name) }
+                    EntryCard(
+                        item = item,
+                        topSetIds = topSetIds,
+                        requestFocus = focusEntry == item.entry.id,
+                        onFocusHandled = { if (focusEntry == item.entry.id) focusEntry = null },
+                        expanded = item.entry.id in expanded,
+                        drag = drag,
+                        selection = selection,
+                        actions = EntryActions(
+                            onToggle = { onToggle(item.entry.id) },
+                            onAddSet = { w, r ->
+                                onAddSet(item.entry.id, w, r)
+                                nextInSuperset(all, item)?.let { next ->
+                                    onExpand(next)
+                                    focusEntry = next
+                                    val at = rows.indexOfFirst { it is DayRow.Entry && it.item.entry.id == next }
+                                    // Bring the partner on screen so it's composed and can take focus.
+                                    if (at >= 0) pageScope.launch { listState.animateScrollToItem(at) }
+                                }
+                            },
+                            onEditSet = { onEditSet(item, it) },
+                            onEditExercise = { onEditExercise(item.exercise.id) },
+                            onMoveUp = if (index > 0) ({ moveTo(group[index - 1]) }) else null,
+                            onMoveDown = if (index < group.lastIndex) ({ moveTo(group[index + 1]) }) else null,
+                            onRemoveFromSuperset = { onRemoveFromSuperset(item.entry.id) },
+                            onStartDelete = { onStartDelete(item.entry.id) },
+                            onToggleSelectEntry = { onSelection { it.toggleEntry(item.entry.id) } },
+                            onToggleSelectSet = { set -> onSelection { it.toggleSet(set) } },
+                            onDrop = onDrop,
+                        ),
+                    )
+                }
             }
         }
-        if (list != null) {
-            val dividers = routineDividers(list)
-            items(list, key = { it.entry.id }) { item ->
-                val index = list.indexOf(item)
-                dividers[item.entry.id]?.let { name -> RoutineDivider(name) }
-                EntryCard(
-                    item = item,
-                    topSetIds = topSetIds,
-                    requestFocus = focusEntry == item.entry.id,
-                    onFocusHandled = { if (focusEntry == item.entry.id) focusEntry = null },
-                    expanded = item.entry.id in expanded,
-                    drag = drag,
-                    actions = EntryActions(
-                        onToggle = { onToggle(item.entry.id) },
-                        onAddSet = { w, r ->
-                            onAddSet(item.entry.id, w, r)
-                            nextInSuperset(list, item)?.let { next ->
-                                onExpand(next)
-                                focusEntry = next
-                                val at = list.indexOfFirst { it.entry.id == next }
-                                // Bring the partner on screen so it's composed and can take focus.
-                                pageScope.launch { listState.animateScrollToItem(at + if (stopwatch != null) 1 else 0) }
-                            }
-                        },
-                        onEditSet = { onEditSet(item, it) },
-                        onEditExercise = { onEditExercise(item.exercise.id) },
-                        onMoveUp = if (index > 0) ({ onMove(item.entry.id, -1) }) else null,
-                        onMoveDown = if (index < list.lastIndex) ({ onMove(item.entry.id, 1) }) else null,
-                        onRemoveFromSuperset = { onRemoveFromSuperset(item.entry.id) },
-                        onDelete = { onDelete(item) },
-                        onDrop = onDrop,
-                    ),
-                )
-            }
-        }
+    }
+}
+
+/** One item in a day's list. */
+private sealed interface DayRow {
+    val key: Any
+
+    /** A finished earlier workout's timer, which opens to show its exercises. */
+    data class Earlier(val index: Int, val workout: FinishedWorkout) : DayRow {
+        override val key get() = "workout-$index"
+    }
+    data object Timer : DayRow {
+        override val key get() = "timer"
+    }
+    data object Empty : DayRow {
+        override val key get() = "empty"
+    }
+    /** An exercise, with the workout's exercises it belongs to. */
+    data class Entry(val item: DayEntry, val group: List<DayEntry>) : DayRow {
+        override val key get() = item.entry.id
     }
 }
 
@@ -575,8 +677,46 @@ private fun RoutineDivider(name: String) {
     }
 }
 
+/** An earlier, finished workout today: its time, and a tap to show or hide its exercises. */
 @Composable
-private fun StopwatchCard(state: StopwatchState, controller: StopwatchController) {
+private fun FinishedWorkoutCard(number: Int, workout: FinishedWorkout, exercises: Int, open: Boolean, onToggle: () -> Unit) {
+    val chevron by animateFloatAsState(if (open) 180f else 0f, label = "workoutChevron")
+    Card(
+        onClick = onToggle,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Default.Timer, contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(
+                    "Workout $number · finished · $exercises exercise${if (exercises == 1) "" else "s"}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    formatElapsed(workout.elapsedMs),
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Icon(
+                Icons.Default.ExpandMore,
+                contentDescription = if (open) "Hide exercises" else "Show exercises",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.rotate(chevron),
+            )
+        }
+    }
+}
+
+@Composable
+private fun StopwatchCard(state: StopwatchState, controller: StopwatchController, number: Int? = null) {
     val elapsed by produceState(state.elapsedMs(), state) {
         while (true) {
             value = state.elapsedMs()
@@ -598,10 +738,10 @@ private fun StopwatchCard(state: StopwatchState, controller: StopwatchController
             Spacer(Modifier.width(12.dp))
             Column(Modifier.weight(1f)) {
                 Text(
-                    when {
-                        state.stopped -> "Workout · stopped"
-                        state.paused -> "Workout · paused"
-                        else -> "Workout"
+                    (if (number != null) "Workout $number" else "Workout") + when {
+                        state.stopped -> " · finished"
+                        state.paused -> " · paused"
+                        else -> ""
                     },
                     style = MaterialTheme.typography.labelMedium,
                 )
@@ -619,9 +759,9 @@ private fun StopwatchCard(state: StopwatchState, controller: StopwatchController
                 )
             }
             Spacer(Modifier.width(8.dp))
-            // Ends the workout but keeps its time on screen.
-            FilledTonalIconButton(onClick = { controller.stop() }, enabled = !state.stopped) {
-                Icon(Icons.Default.Stop, contentDescription = "Stop workout")
+            // Finishes the workout but keeps its time on screen. (Pause is what stops the clock.)
+            FilledTonalIconButton(onClick = { controller.finish() }, enabled = !state.stopped) {
+                Icon(Icons.Default.Stop, contentDescription = "Finish workout")
             }
         }
     }
