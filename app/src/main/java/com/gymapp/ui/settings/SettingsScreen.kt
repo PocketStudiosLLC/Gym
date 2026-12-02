@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Wallpaper
+import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
@@ -195,6 +196,18 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 16.dp),
         ) {
+            ListItem(
+                headlineContent = { Text("Food section") },
+                supportingContent = { Text("Show the Food tab for meals, water and weigh-ins") },
+                leadingContent = { Icon(Icons.Default.Restaurant, null) },
+                trailingContent = {
+                    Switch(checked = settings.foodEnabled, onCheckedChange = { on -> scope.launch { app.settings.setFoodEnabled(on) } })
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                modifier = Modifier.clickable { scope.launch { app.settings.setFoodEnabled(!settings.foodEnabled) } },
+            )
+            HorizontalDivider()
+            Spacer(Modifier.padding(8.dp))
             ProfileSection()
             Spacer(Modifier.padding(8.dp))
             HorizontalDivider()

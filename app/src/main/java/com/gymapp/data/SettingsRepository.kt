@@ -60,6 +60,8 @@ data class AppSettings(
     val color: ThemeColor = ThemeColor.BLUE,
     /** Show the phone's wallpaper behind the app. */
     val wallpaper: Boolean = false,
+    /** Show the Food tab (meals, water, weigh-ins). */
+    val foodEnabled: Boolean = true,
 )
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -68,12 +70,14 @@ class SettingsRepository(private val context: Context) {
     private val modeKey = stringPreferencesKey("theme_mode")
     private val colorKey = stringPreferencesKey("theme_color")
     private val wallpaperKey = booleanPreferencesKey("wallpaper_background")
+    private val foodEnabledKey = booleanPreferencesKey("food_enabled")
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
         AppSettings(
             mode = p[modeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
             color = p[colorKey]?.let { runCatching { ThemeColor.valueOf(it) }.getOrNull() } ?: ThemeColor.BLUE,
             wallpaper = p[wallpaperKey] ?: false,
+            foodEnabled = p[foodEnabledKey] ?: true,
         )
     }
 
@@ -122,4 +126,5 @@ class SettingsRepository(private val context: Context) {
     suspend fun setMode(mode: ThemeMode) = context.settingsStore.edit { it[modeKey] = mode.name }
     suspend fun setColor(color: ThemeColor) = context.settingsStore.edit { it[colorKey] = color.name }
     suspend fun setWallpaper(on: Boolean) = context.settingsStore.edit { it[wallpaperKey] = on }
+    suspend fun setFoodEnabled(on: Boolean) = context.settingsStore.edit { it[foodEnabledKey] = on }
 }
