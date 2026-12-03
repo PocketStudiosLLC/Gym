@@ -14,15 +14,34 @@ import kotlinx.coroutines.flow.map
 
 enum class ThemeMode { DARK, LIGHT }
 
-enum class ThemeColor(val label: String) {
-    BLUE("Blue"),
-    TEAL("Teal"),
-    GREEN("Green"),
-    ORANGE("Orange"),
-    RED("Red"),
-    PINK("Pink"),
-    PURPLE("Purple"),
-    AMBER("Amber"),
+/** The default theme color, purple, as ARGB. Same palette as Dimsplay so the apps match. */
+const val DEFAULT_ACCENT = 0xFFA78BFA.toInt()
+const val ACCENT_RED = 0xFFF87171.toInt()
+const val ACCENT_GREEN = 0xFF4ADE80.toInt()
+const val ACCENT_BLUE = 0xFF60A5FA.toInt()
+
+/** The color as stored in settings and backups: "#RRGGBB". */
+fun accentToString(argb: Int): String = "#%06X".format(argb and 0xFFFFFF)
+
+/**
+ * Reads a stored theme color: "#RRGGBB", or a preset name saved by older versions (each mapped
+ * to the closest current color). Anything else gives the default.
+ */
+fun parseAccent(value: String?): Int {
+    if (value == null) return DEFAULT_ACCENT
+    if (value.startsWith("#") && value.length == 7) {
+        value.substring(1).toIntOrNull(16)?.let { return it or 0xFF000000.toInt() }
+    }
+    return when (value) {
+        "RED" -> ACCENT_RED
+        "GREEN" -> ACCENT_GREEN
+        "BLUE" -> ACCENT_BLUE
+        "TEAL" -> 0xFF089C97.toInt()
+        "ORANGE" -> 0xFFF17000.toInt()
+        "PINK" -> 0xFFEB138E.toInt()
+        "AMBER" -> 0xFFEAC300.toInt()
+        else -> DEFAULT_ACCENT
+    }
 }
 
 enum class Sex(val label: String) { MALE("Male"), FEMALE("Female") }
@@ -57,7 +76,8 @@ data class Profile(
 
 data class AppSettings(
     val mode: ThemeMode = ThemeMode.DARK,
-    val color: ThemeColor = ThemeColor.BLUE,
+    /** Theme color as ARGB. */
+    val color: Int = DEFAULT_ACCENT,
     /** Show the phone's wallpaper behind the app. */
     val wallpaper: Boolean = false,
     /** Show the Food tab (meals, water, weigh-ins). */
@@ -75,7 +95,7 @@ class SettingsRepository(private val context: Context) {
     val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
         AppSettings(
             mode = p[modeKey]?.let { runCatching { ThemeMode.valueOf(it) }.getOrNull() } ?: ThemeMode.DARK,
-            color = p[colorKey]?.let { runCatching { ThemeColor.valueOf(it) }.getOrNull() } ?: ThemeColor.BLUE,
+            color = parseAccent(p[colorKey]),
             wallpaper = p[wallpaperKey] ?: false,
             foodEnabled = p[foodEnabledKey] ?: true,
         )
@@ -124,7 +144,7 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setMode(mode: ThemeMode) = context.settingsStore.edit { it[modeKey] = mode.name }
-    suspend fun setColor(color: ThemeColor) = context.settingsStore.edit { it[colorKey] = color.name }
+    suspend fun setColor(argb: Int) = context.settingsStore.edit { it[colorKey] = accentToString(argb) }
     suspend fun setWallpaper(on: Boolean) = context.settingsStore.edit { it[wallpaperKey] = on }
     suspend fun setFoodEnabled(on: Boolean) = context.settingsStore.edit { it[foodEnabledKey] = on }
 }

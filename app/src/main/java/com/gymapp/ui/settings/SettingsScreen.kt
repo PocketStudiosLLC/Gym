@@ -51,6 +51,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -60,6 +61,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -72,10 +74,8 @@ import com.gymapp.backup.ImportMode
 import com.gymapp.backup.ParsedBackup
 import com.gymapp.container
 import com.gymapp.data.AppSettings
-import com.gymapp.data.ThemeColor
 import com.gymapp.data.ThemeMode
 import com.gymapp.ui.common.write
-import com.gymapp.ui.theme.swatchColor
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -165,18 +165,11 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                     }
                 }
                 Text("Theme color", style = MaterialTheme.typography.titleSmall)
-                ThemeColor.entries.chunked(4).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        row.forEach { c ->
-                            Swatch(
-                                color = c,
-                                selected = settings.color == c,
-                                onClick = { scope.launch { app.settings.setColor(c) } },
-                                modifier = Modifier.weight(1f),
-                            )
-                        }
-                    }
-                }
+                // The picked color shows at once while dragging the wheel. Saving restarts on each
+                // change, so only the latest color is written and the app re-themes as it catches up.
+                var picked by remember { mutableStateOf<Color?>(null) }
+                LaunchedEffect(picked) { picked?.let { app.settings.setColor(it.toArgb()) } }
+                ThemeColorPicker(picked ?: Color(settings.color), onColorChange = { picked = it })
             }
             Spacer(Modifier.padding(8.dp))
             ListItem(
@@ -306,30 +299,4 @@ private fun SectionTitle(text: String) {
         color = MaterialTheme.colorScheme.primary,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
     )
-}
-
-@Composable
-private fun Swatch(color: ThemeColor, selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
-    Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
-        Box(
-            Modifier
-                .fillMaxWidth()
-                .aspectRatio(1f)
-                .padding(4.dp)
-                .background(swatchColor(color), CircleShape)
-                .then(
-                    if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier,
-                )
-                .clickable(onClick = onClick)
-                .semantics {
-                    role = Role.RadioButton
-                    this.selected = selected
-                    contentDescription = "${color.label} theme"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            if (selected) Icon(Icons.Default.Check, null, tint = Color.White)
-        }
-        Text(color.label, style = MaterialTheme.typography.labelSmall)
-    }
 }

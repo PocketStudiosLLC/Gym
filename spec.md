@@ -14,7 +14,7 @@ Gym App is an offline-first Android app for logging strength workouts. For each 
 - Log a set quickly in the middle of a workout, with as few taps as possible.
 - Show the day's workout clearly, supersets included.
 - Let users create their own exercises, with an optional photo used as the exercise's icon.
-- Use dark mode by default, with 8 accent colors and a light mode option.
+- Use dark mode by default, with a purple accent that can be changed to any color, and a light mode option.
 - Keep the user's data portable through export and import.
 
 ### 1.2 Non-Goals (v1)
@@ -229,7 +229,7 @@ Settings has three tabs: **Colors** (mode and theme color, below), **Routines** 
 
 **Appearance**
 - **Mode:** Dark (default) or Light.
-- **Theme color:** 8 preset swatches: Blue, Teal, Green, Orange, Red, Pink, Purple and Amber. The selected swatch shows a checkmark. Changes apply immediately and work in both modes.
+- **Theme color:** the same picker and colors as Dimsplay, so the apps match. Four swatches: **Default** (purple `#A78BFA`), **Red** (`#F87171`), **Green** (`#4ADE80`) and **Blue** (`#60A5FA`); the selected one gets a ring in its own color. Below them, **Custom color**: a hue/saturation wheel (hue clockwise from red at 3 o'clock, white at the center, full brightness) and a `#RRGGBB` hex field for any color, including darker ones. Changes apply immediately and work in both modes: dark mode uses the color as picked (lifted if too dark to read), light mode a darker shade of it. Colors saved by older versions (the 8 presets) carry over.
 
 **Data** (see §7)
 - **Export workout data:** saves a backup file.

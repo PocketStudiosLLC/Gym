@@ -23,7 +23,8 @@ import com.gymapp.data.RoutineExercise
 import com.gymapp.data.SettingsRepository
 import com.gymapp.data.SupersetGroup
 import com.gymapp.data.SupersetMember
-import com.gymapp.data.ThemeColor
+import com.gymapp.data.accentToString
+import com.gymapp.data.parseAccent
 import com.gymapp.data.ThemeMode
 import com.gymapp.data.WorkoutSet
 import kotlinx.coroutines.Dispatchers
@@ -220,7 +221,7 @@ class BackupManager(
             },
             preferences = settings.currentProfile().let { pr ->
                 BPreferences(
-                    prefs.mode.name, prefs.color.name, wallpaper = prefs.wallpaper, foodEnabled = prefs.foodEnabled,
+                    prefs.mode.name, accentToString(prefs.color), wallpaper = prefs.wallpaper, foodEnabled = prefs.foodEnabled,
                     calorieGoal = pr.calorieGoal, heightFt = pr.heightFt, heightIn = pr.heightIn,
                     weightLb = pr.weightLb, age = pr.age, sex = pr.sex?.name,
                 )
@@ -444,7 +445,7 @@ class BackupManager(
             val keep = (dao.allExercises().mapNotNull { it.photoPath } + foodDao.allMeals().mapNotNull { it.photoPath }).toSet()
             photos.photoDir.listFiles()?.filter { it.absolutePath !in keep }?.forEach { it.delete() }
             runCatching { settings.setMode(ThemeMode.valueOf(d.preferences.themeMode)) }
-            runCatching { settings.setColor(ThemeColor.valueOf(d.preferences.themeColor)) }
+            settings.setColor(parseAccent(d.preferences.themeColor))
             d.preferences.wallpaper?.let { settings.setWallpaper(it) }
             d.preferences.foodEnabled?.let { settings.setFoodEnabled(it) }
             d.preferences.let { bp ->
