@@ -12,6 +12,7 @@ import com.gymapp.data.MuscleGroup
 import com.gymapp.data.BodyWeight
 import com.gymapp.data.Meal
 import com.gymapp.data.PhotoStore
+import com.gymapp.data.ProgressPhoto
 import com.gymapp.data.normalizeSupersets
 import com.gymapp.data.Profile
 import com.gymapp.data.Sex
@@ -61,6 +62,14 @@ data class BackupData(
     val water: List<BWater> = emptyList(),
     /** Saved foods and drinks, added in app 0.1.2. */
     val saved: List<BSaved> = emptyList(),
+    /** Progress photos, added in app 0.1.6. */
+    val progress: List<BProgress> = emptyList(),
+)
+
+@Serializable
+data class BProgress(
+    val uuid: String, val date: String, val takenAt: Long, val title: String, val muscleGroup: String? = null,
+    val description: String = "", val weightLb: Double? = null,
 )
 
 @Serializable
@@ -132,6 +141,11 @@ data class BPreferences(
     val wallpaper: Boolean? = null,
     /** Added in app 0.1.4; older backups leave it null and the phone's setting is kept. */
     val foodEnabled: Boolean? = null,
+    /** Added in app 0.1.6; older backups leave them null and the phone's settings are kept. */
+    val progressEnabled: Boolean? = null,
+    val progressBlur: Boolean? = null,
+    /** Door code, added in app 0.1.6. Its image is `photos/door-code.jpg`. */
+    val doorCodeEnabled: Boolean? = null,
     val calorieGoal: Int? = null,
     val heightFt: Int? = null,
     val heightIn: Double? = null,
@@ -153,6 +167,7 @@ class ParsedBackup(
     val exerciseCount: Int get() = data.exercises.count { !it.archived }
     val setCount: Int get() = data.entries.sumOf { it.sets.size }
     val foodCount: Int get() = data.weights.size + data.meals.size + data.water.size
+    val progressCount: Int get() = data.progress.count { it.uuid in photos }
 }
 
 enum class ImportMode { REPLACE, MERGE }
@@ -168,6 +183,7 @@ class BackupManager(
     private val json = Json { prettyPrint = true; ignoreUnknownKeys = true; encodeDefaults = true }
     private val dao = db.dao()
     private val foodDao = db.foodDao()
+    private val progressDao = db.progressDao()
 
     // --------------------------------------------------------------- export
 
@@ -182,6 +198,7 @@ class BackupManager(
         val routines = dao.allRoutines()
         val routineRows = dao.allRoutineExercises().groupBy { it.routineId }
         val meals = foodDao.allMeals()
+        val progress = progressDao.all().filter { File(it.photoPath).exists() }
 
         val exUuid = exercises.associate { it.id to it.uuid }
         val entryUuid = entries.associate { it.id to it.uuid }
@@ -222,6 +239,8 @@ class BackupManager(
             preferences = settings.currentProfile().let { pr ->
                 BPreferences(
                     prefs.mode.name, accentToString(prefs.color), wallpaper = prefs.wallpaper, foodEnabled = prefs.foodEnabled,
+                    progressEnabled = prefs.progressEnabled, progressBlur = prefs.progressBlur,
+                    doorCodeEnabled = prefs.doorCodeEnabled,
                     calorieGoal = pr.calorieGoal, heightFt = pr.heightFt, heightIn = pr.heightIn,
                     weightLb = pr.weightLb, age = pr.age, sex = pr.sex?.name,
                 )
@@ -247,6 +266,9 @@ class BackupManager(
             saved = foodDao.allSaved().map {
                 BSaved(it.uuid, it.kind.name, it.name, it.createdAt, it.calories, it.fatG, it.proteinG, it.carbsG, it.ml, it.creatineG)
             },
+            progress = progress.map {
+                BProgress(it.uuid, it.date.toString(), it.takenAt, it.title, it.muscleGroup?.name, it.description, it.weightLb)
+            },
         )
         val manifest = Manifest(
             appVersion = BuildConfig.VERSION_NAME,
@@ -263,7 +285,9 @@ class BackupManager(
             zip.putNextEntry(ZipEntry("data.json"))
             zip.write(json.encodeToString(BackupData.serializer(), data).toByteArray())
             zip.closeEntry()
-            val photoOwners = exercises.map { it.uuid to it.photoPath } + meals.map { it.uuid to it.photoPath }
+            val photoOwners = exercises.map { it.uuid to it.photoPath } + meals.map { it.uuid to it.photoPath } +
+                progress.map { it.uuid to it.photoPath } +
+                listOf(DOOR_CODE_PHOTO to prefs.doorCodePath)
             for ((uuid, path) in photoOwners) {
                 val f = path?.let(::File)?.takeIf { it.exists() } ?: continue
                 zip.putNextEntry(ZipEntry("photos/$uuid.jpg"))
@@ -326,6 +350,7 @@ class BackupManager(
                 if (mode == ImportMode.REPLACE) {
                     dao.wipeRoutineExercises(); dao.wipeRoutines()
                     foodDao.wipeWeights(); foodDao.wipeMeals(); foodDao.wipeWater(); foodDao.wipeSaved()
+                    progressDao.wipe()
                     dao.wipeMembers(); dao.wipeGroups(); dao.wipeSets()
                     dao.wipeEntries(); dao.wipeMuscleGroups(); dao.wipeExercises()
                 }
@@ -423,6 +448,21 @@ class BackupManager(
                     )
                 }
 
+                // Progress photos (each needs its photo file).
+                val haveProgress = progressDao.all().map { it.uuid }.toSet()
+                d.progress.filter { it.uuid !in haveProgress }.forEach { b ->
+                    val date = day(b.date) ?: return@forEach
+                    val file = backup.photos[b.uuid]?.takeIf { it.exists() } ?: return@forEach
+                    val path = photos.saveBytes(file.readBytes()).also(newPhotoPaths::add)
+                    progressDao.insert(
+                        ProgressPhoto(
+                            uuid = b.uuid, date = date, takenAt = b.takenAt, photoPath = path, title = b.title,
+                            muscleGroup = b.muscleGroup?.let { runCatching { MuscleGroup.valueOf(it) }.getOrNull() },
+                            description = b.description, weightLb = b.weightLb,
+                        ),
+                    )
+                }
+
                 // Routines.
                 val existingRoutines = dao.allRoutines().map { it.uuid }.toSet()
                 for (br in d.routines) {
@@ -442,12 +482,18 @@ class BackupManager(
 
         if (mode == ImportMode.REPLACE) {
             // Remove photos that no longer belong to any exercise.
-            val keep = (dao.allExercises().mapNotNull { it.photoPath } + foodDao.allMeals().mapNotNull { it.photoPath }).toSet()
+            val keep = (
+                dao.allExercises().mapNotNull { it.photoPath } + foodDao.allMeals().mapNotNull { it.photoPath } +
+                    progressDao.all().map { it.photoPath }
+                ).toSet()
             photos.photoDir.listFiles()?.filter { it.absolutePath !in keep }?.forEach { it.delete() }
             runCatching { settings.setMode(ThemeMode.valueOf(d.preferences.themeMode)) }
             settings.setColor(parseAccent(d.preferences.themeColor))
             d.preferences.wallpaper?.let { settings.setWallpaper(it) }
             d.preferences.foodEnabled?.let { settings.setFoodEnabled(it) }
+            d.preferences.progressEnabled?.let { settings.setProgressEnabled(it) }
+            d.preferences.progressBlur?.let { settings.setProgressBlur(it) }
+            d.preferences.doorCodeEnabled?.let { settings.setDoorCodeEnabled(it) }
             d.preferences.let { bp ->
                 // Older backups have no profile; keep what's on the phone in that case.
                 val hasProfile = listOf(bp.calorieGoal, bp.heightFt, bp.heightIn, bp.weightLb, bp.age, bp.sex).any { it != null }
@@ -461,6 +507,17 @@ class BackupManager(
                 }
             }
         }
+        // The door code image: restored on Replace, and on Merge only when this phone has none.
+        backup.photos[DOOR_CODE_PHOTO]?.takeIf { it.exists() }?.let { file ->
+            val old = settings.current().doorCodePath
+            if (mode == ImportMode.REPLACE || old == null || !File(old).exists()) {
+                settings.setDoorCodePath(photos.saveDoorCodeBytes(file.readBytes()))
+                photos.deleteDoorCode(old)
+            }
+        }
         File(context.cacheDir, "import").deleteRecursively()
     }
 }
+
+/** Name of the door code image inside a backup's photos folder. */
+private const val DOOR_CODE_PHOTO = "door-code"

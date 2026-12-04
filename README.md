@@ -21,4 +21,6 @@ Requires JDK 17 (pinned in `mise.toml`) and the Android SDK (`local.properties` 
 | `ui/day/` | Home screen: day pager (swipe left = previous day), entry cards, set dialogs, drag-to-superset (`SetDragState.kt`) |
 | `ui/exercise/` | Exercise picker and New/Edit Exercise |
 | `ui/analytics/` | 1 Day / 1 Week charts |
+| `ui/progress/` | Progress tab: progress photo grid, take/edit progress photo (blurred by default) |
+| `ui/doorcode/` | Door code: Settings photo picker and the full-brightness pop-out on the home screen |
 | `ui/settings/` | Dark/Light, theme color (presets + color wheel), export/import |

@@ -82,6 +82,14 @@ data class AppSettings(
     val wallpaper: Boolean = false,
     /** Show the Food tab (meals, water, weigh-ins). */
     val foodEnabled: Boolean = true,
+    /** Show the Progress tab (progress photos). */
+    val progressEnabled: Boolean = false,
+    /** Blur progress photos until opened and revealed. */
+    val progressBlur: Boolean = true,
+    /** Show the door code button (top left of the home screen). */
+    val doorCodeEnabled: Boolean = false,
+    /** Photo of the gym's entry barcode / QR code, or null until one is added. */
+    val doorCodePath: String? = null,
 )
 
 private val Context.settingsStore by preferencesDataStore(name = "settings")
@@ -91,6 +99,10 @@ class SettingsRepository(private val context: Context) {
     private val colorKey = stringPreferencesKey("theme_color")
     private val wallpaperKey = booleanPreferencesKey("wallpaper_background")
     private val foodEnabledKey = booleanPreferencesKey("food_enabled")
+    private val progressEnabledKey = booleanPreferencesKey("progress_enabled")
+    private val progressBlurKey = booleanPreferencesKey("progress_blur")
+    private val doorCodeEnabledKey = booleanPreferencesKey("door_code_enabled")
+    private val doorCodePathKey = stringPreferencesKey("door_code_path")
 
     val settings: Flow<AppSettings> = context.settingsStore.data.map { p ->
         AppSettings(
@@ -98,6 +110,10 @@ class SettingsRepository(private val context: Context) {
             color = parseAccent(p[colorKey]),
             wallpaper = p[wallpaperKey] ?: false,
             foodEnabled = p[foodEnabledKey] ?: true,
+            progressEnabled = p[progressEnabledKey] ?: false,
+            progressBlur = p[progressBlurKey] ?: true,
+            doorCodeEnabled = p[doorCodeEnabledKey] ?: false,
+            doorCodePath = p[doorCodePathKey],
         )
     }
 
@@ -147,4 +163,8 @@ class SettingsRepository(private val context: Context) {
     suspend fun setColor(argb: Int) = context.settingsStore.edit { it[colorKey] = accentToString(argb) }
     suspend fun setWallpaper(on: Boolean) = context.settingsStore.edit { it[wallpaperKey] = on }
     suspend fun setFoodEnabled(on: Boolean) = context.settingsStore.edit { it[foodEnabledKey] = on }
+    suspend fun setProgressEnabled(on: Boolean) = context.settingsStore.edit { it[progressEnabledKey] = on }
+    suspend fun setProgressBlur(on: Boolean) = context.settingsStore.edit { it[progressBlurKey] = on }
+    suspend fun setDoorCodeEnabled(on: Boolean) = context.settingsStore.edit { it[doorCodeEnabledKey] = on }
+    suspend fun setDoorCodePath(path: String?) = put(doorCodePathKey, path)
 }

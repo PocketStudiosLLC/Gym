@@ -125,6 +125,8 @@ object Routes {
     const val ADD_MEAL = "food/meal/new"
     fun editMeal(id: Long) = "food/meal/edit/$id"
     const val FOOD_ANALYTICS = "food/analytics"
+    const val NEW_PROGRESS_PHOTO = "progress/new"
+    fun editProgressPhoto(id: Long) = "progress/edit/$id"
     fun startRoutine(date: LocalDate) = "routines/${date.toEpochDay()}"
     const val NEW_ROUTINE = "routine/new"
     const val NEW_EXERCISE_FOR_ROUTINE = "routine/exercise/new"
@@ -152,6 +154,8 @@ private fun AppNavigation() {
                 onAddMeal = { nav.navigate(Routes.ADD_MEAL) },
                 onEditMeal = { nav.navigate(Routes.editMeal(it)) },
                 onFoodAnalytics = { nav.navigate(Routes.FOOD_ANALYTICS) },
+                onTakeProgressPhoto = { nav.navigate(Routes.NEW_PROGRESS_PHOTO) },
+                onOpenProgressPhoto = { nav.navigate(Routes.editProgressPhoto(it)) },
             )
         }
         composable(
@@ -232,6 +236,15 @@ private fun AppNavigation() {
             arguments = listOf(navArgument("id") { type = NavType.LongType }),
         ) { back ->
             com.gymapp.ui.food.AddMealScreen(mealId = back.arguments!!.getLong("id"), onDone = { nav.popBackStack() })
+        }
+        composable(Routes.NEW_PROGRESS_PHOTO) {
+            com.gymapp.ui.progress.ProgressPhotoScreen(onDone = { nav.popBackStack() })
+        }
+        composable(
+            "progress/edit/{id}",
+            arguments = listOf(navArgument("id") { type = NavType.LongType }),
+        ) { back ->
+            com.gymapp.ui.progress.ProgressPhotoScreen(photoId = back.arguments!!.getLong("id"), onDone = { nav.popBackStack() })
         }
         composable(Routes.FOOD_ANALYTICS) {
             com.gymapp.ui.food.FoodAnalyticsScreen(onBack = { nav.popBackStack() })

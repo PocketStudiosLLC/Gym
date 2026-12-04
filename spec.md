@@ -44,7 +44,7 @@ Gym App is an offline-first Android app for logging strength workouts. For each 
 ```
 App launch
   └── Day Screen (opens on today)
-        ├── swipe right → previous day / swipe left → Food tab
+        ├── swipe right → previous day / swipe left → next day, up to today, then Food tab → Progress tab (when on)
         ├── Active Timer card (stopwatch, when running): pause/resume, stop
         ├── Exercise Entry (tap → expand/collapse set list)
         │     └── Set row (tap → edit/delete; long-press + drag → superset)
@@ -66,7 +66,7 @@ The app always opens to the current date.
 
 **Top app bar**
 - Shows the date, e.g. "Mon, Nov 16". When the date isn't today, a "Today" button jumps back to the current date.
-- **Swiping right** goes to the **previous** day. **Swiping left** opens the Food tab (§4.1a). The pages follow the finger (a `HorizontalPager`).
+- **Swiping right** goes to the **previous** day. **Swiping left** goes to the **next** day, back up to today; from today it opens the Food tab (§4.1a). The pages follow the finger (a `HorizontalPager`).
 - **[ASSUMPTION]** Tapping the date opens a date picker for jumping to any day.
 - Past days can be viewed and edited the same way as today.
 
@@ -92,13 +92,13 @@ The app always opens to the current date.
 
 ### 4.1a Gym / Food tabs
 
-Two tabs sit centered at the top of the home screen: **Gym** (selected on launch; the Day screen described here) and **Food**. A **Settings** gear sits in the top-right corner of both tabs.
+Up to three tabs sit centered at the top of the home screen: **Gym** (selected on launch; the Day screen described here), **Food** and **Progress** (§4.12). Food and Progress each appear only when turned on in Settings > Data; Food is on by default, Progress off. A **Settings** gear sits in the top-right corner of every tab.
 
 **Swiping** matches the tab order (Food is to the right of Gym):
-- From **any** Gym day, swipe left to open Food. From Food, swipe right (or press Back) to return to Gym, which opens on today.
-- On Gym, each right swipe goes back one day. There is no swiping forward through days; use the **Today** button, the Gym tab or the date picker.
+- On Gym, each right swipe goes back one day and each left swipe forward one day (e.g. Dec 1 → Dec 2 → … → today). From today, a left swipe opens Food. From Food, swipe right (or press Back) to return to today's Gym page. The **Today** button, the Gym tab and the date picker jump straight to a day.
 - There are no future days. The date picker only offers today and earlier.
-- Implementation: three pages (Food, the day shown, the day before), re-centred after each step back.
+- Progress sits to the right of Food (or of Gym when Food is off): swipe left from Food to reach it.
+- Implementation: one `HorizontalPager` page per day (about ten years back, ending at today), then Food and Progress.
 - Food currently shows today only.
 
 ### 4.2 Expanded Exercise — Set List
@@ -159,6 +159,8 @@ Settings is not in the menu; it's the gear icon at the top right.
 
 **Food tab** (§4.10), top to bottom: Analytics, Save, Add Weight, Add Meal, Add Water.
 
+**Progress tab** (§4.12): Take Progress Photo.
+
 Tapping outside the menu, or pressing Back, dismisses it.
 
 ### 4.5 New Exercise (dialog / full-screen sheet)
@@ -196,6 +198,12 @@ The Gym Timer is a **stopwatch** that times the workout. There's no countdown or
 - **Automatic:** logging the first set of the day on **today's** page starts the stopwatch. It auto-starts only once per day. If the user stops it, logging more sets that day won't restart it. Logging sets on past days never starts it.
 - There is no manual start button: the stopwatch only starts automatically from the first set of the day.
 
+**Workouts** (current behavior)
+- The timer belongs to one day and shows only on that day's page, never on other days.
+- Logging on today's page starts it. With nothing added or logged for 5 minutes, it stops itself, keeping its time.
+- Logging again within **2 hours** of the last exercise or set picks the same workout back up. After 2 hours with nothing logged, a **new workout** starts with its own timer, below the earlier one; the earlier one shows as "Workout 1 · finished" and opens to show its exercises.
+- A new day always starts a new timer, at the top of that day's page.
+
 **The Active Timer card** (top of the Day screen, §4.1)
 - Shows the elapsed time in large digits, with **Pause/Resume** and **Stop**.
 - **Stop** ends the stopwatch and removes the card. **[ASSUMPTION]** The final time is shown briefly in a snackbar, but it isn't saved in v1.
@@ -219,9 +227,13 @@ A screen of charts, with a **1 Day / 1 Week** toggle at the top.
 
 ### 4.9 Settings
 
-Settings has three tabs: **Colors** (mode and theme color, below), **Routines** (build and manage routines, §4.11) and **Data**: from the top, the profile (below), then export/import (§7).
+Settings has three tabs, left to right: **Routines** (build and manage routines, §4.11), **Data**, and **Colors** (mode, background and theme color, below; selected when Settings opens). Data, from the top, has:
+- **Food section** switch. It also works as the drop-down for the profile below it: the profile (daily calories and body details) shows while Food is on and hides when it's off.
+- **Progress photos** switch (off by default). Turning it on adds the Progress tab (§4.12) and shows, below it, **Blur progress photos** (on by default).
+- **Door code** switch (off by default). Turning it on shows, below it, the saved code (tap to preview) with **Take Photo**/**Retake** and **Upload** (gallery) buttons and **Remove door code**, and adds a QR button to the top-left of the home screen (§4.13).
+- Export/import (§7).
 
-**Profile** (Data tab), saved as you type:
+**Profile** (Data tab, under Food section), saved as you type:
 - **Daily calorie goal** (kcal), shown on the Food page.
 - **Body:** height in ft and in, weight in lb (with a "Use latest weigh-in" shortcut when it differs from the last Add Weight entry), age, and Male/Female.
 - **Basal metabolic rate**, shown below once height, weight, age and sex are set, using Mifflin-St Jeor: 10·kg + 6.25·cm − 5·age, +5 for male or −161 for female.
@@ -229,6 +241,7 @@ Settings has three tabs: **Colors** (mode and theme color, below), **Routines** 
 
 **Appearance**
 - **Mode:** Dark (default) or Light.
+- **Background**, right under Mode: **Dark background** (or **Light background** in Light mode), the default, or **Transparent**, which shows the phone's wallpaper behind the app.
 - **Theme color:** the same picker and colors as Dimsplay, so the apps match. Four swatches: **Default** (purple `#A78BFA`), **Red** (`#F87171`), **Green** (`#4ADE80`) and **Blue** (`#60A5FA`); the selected one gets a ring in its own color. Below them, **Custom color**: a hue/saturation wheel (hue clockwise from red at 3 o'clock, white at the center, full brightness) and a `#RRGGBB` hex field for any color, including darker ones. Changes apply immediately and work in both modes: dark mode uses the color as picked (lifted if too dark to read), light mode a darker shade of it. Colors saved by older versions (the 8 presets) carry over.
 
 **Data** (see §7)
@@ -288,6 +301,26 @@ A **routine** is a named list of exercises in a set order, e.g. "Push Day".
 - Theme preferences are stored in DataStore and read before the first frame, so the app never flashes the wrong theme.
 
 ---
+
+### 4.12 Progress tab
+
+Shown when **Progress photos** is on in Settings > Data. It lists progress photos newest first in a two-column grid; each card shows the photo (3:4), its title (or date when untitled), and the date, weight and muscle group. Tap a photo to open it; long-press to delete it.
+
+**Take Progress Photo** (+ menu) opens the camera straight away. After the photo is taken, a screen shows it with **Retake**, then:
+- **Date and time:** recorded automatically when the photo is taken.
+- **Weight:** taken from the Food tab's weigh-ins: the last weigh-in that day, or else the most recent before it; with no weigh-ins, the weight in Settings > Data. It says which (e.g. "182 lb · last weigh-in, Mon, Dec 1"). The value known when the photo was saved is stored with it, and the card updates if a weigh-in for that day is added later.
+- **Title**, **Muscle group** (None or one of §6.1) and **Description**, all optional.
+Backing out of the camera without a photo, or cancelling the screen, adds nothing. Opening a saved photo shows the same screen to edit its title, muscle group and description, or delete it.
+
+**Blur** (on by default): photos are blurred everywhere in the app (a tiny copy scaled up, plus a real blur on Android 12+), with an eye-off icon. On a photo's screen, tap the photo or the eye button to show it; it blurs again when you leave.
+
+Photos keep their shape (not cropped), scaled to at most 1600 px on the longer side. Data model v8 adds the `progress_photo` table (date, time taken, photo, title, muscle group, description, weight). Progress photos and both Progress settings are included in backups.
+
+### 4.13 Door code
+
+For gyms you get into by scanning a barcode or QR code. With **Door code** on in Settings > Data, a QR button sits in the top-left corner of the home screen on every tab (Settings stays top-right). Tapping it pops the saved code out in the middle of the screen on a white card, with the screen at full brightness so scanners can read it; tap anywhere or press Back to close it, and brightness goes back. With no code saved yet, the card says to add one in Settings.
+
+The code is a photo (taken with the camera or picked from the gallery), kept in its shape and scaled to at most 1600 px, stored in its own folder (`files/door_code`). A new photo replaces the old one. The switch and the image are included in backups (`photos/door-code.jpg`); Replace restores them, Merge adds the image only when the phone has none.
 
 ## 6. Data
 
@@ -374,7 +407,7 @@ This lets the user move their data to a new phone or restore it after a factory 
 - The archive contains:
   - `manifest.json`: app version, schema version and export timestamp.
   - `data.json`: every exercise, entry, set, superset group and member, plus preferences. Records are linked by UUID, not by database ID.
-  - `photos/<exercise-uuid>.jpg`: every exercise photo.
+  - `photos/<uuid>.jpg`: every exercise, meal and progress photo, named by its record's UUID.
 - The export always covers **the user's full history**.
 
 ### 7.2 Import
@@ -424,7 +457,7 @@ This lets the user move their data to a new phone or restore it after a factory 
 ## 10. Acceptance Criteria (v1)
 
 1. Launching the app shows today's date and today's entries, or the empty state.
-2. Swiping right shows the previous day; swiping left opens the Food tab.
+2. Swiping right shows the previous day; swiping left shows the next day, and from today opens the Food tab.
 3. A user can create an exercise with a name, one or more muscle groups and an optional photo. The photo appears on the right side of that exercise's row (initials if there's no photo), and it can be changed later.
 4. A user can add a library exercise to the day shown, then add, edit and delete sets with reps and weight in lb.
 5. Tapping an entry expands and collapses its set list.

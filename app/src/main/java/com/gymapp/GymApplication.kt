@@ -7,6 +7,7 @@ import com.gymapp.data.FoodRepository
 import com.gymapp.data.GymDatabase
 import com.gymapp.data.GymRepository
 import com.gymapp.data.PhotoStore
+import com.gymapp.data.ProgressRepository
 import com.gymapp.data.SettingsRepository
 import com.gymapp.timer.StopwatchController
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ class AppContainer(context: Context) {
     val stopwatch = StopwatchController(context, appScope)
     val repository = GymRepository(db) { date, nextEntryId -> stopwatch.onActivity(date, nextEntryId) }
     val food = FoodRepository(db, photos)
+    val progress = ProgressRepository(db, photos)
     val backup = BackupManager(context, db, photos, settings)
 
     /** A pending "Add new" from the home-screen widget, consumed by the Day screen. */

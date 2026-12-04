@@ -223,20 +223,31 @@ data class LastUsed(val exerciseId: Long, val lastDate: LocalDate)
         Meal::class,
         WaterLog::class,
         SavedItem::class,
+        ProgressPhoto::class,
     ],
-    version = 7,
+    version = 8,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
 abstract class GymDatabase : RoomDatabase() {
     abstract fun dao(): GymDao
     abstract fun foodDao(): FoodDao
+    abstract fun progressDao(): ProgressDao
 
     companion object {
         fun create(context: Context): GymDatabase =
             Room.databaseBuilder(context, GymDatabase::class.java, "gym.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .build()
+
+        /** v8 adds progress photos. */
+        val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("CREATE TABLE IF NOT EXISTS `progress_photo` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `uuid` TEXT NOT NULL, `date` INTEGER NOT NULL, `takenAt` INTEGER NOT NULL, `photoPath` TEXT NOT NULL, `title` TEXT NOT NULL, `muscleGroup` TEXT, `description` TEXT NOT NULL, `weightLb` REAL)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_progress_photo_date` ON `progress_photo` (`date`)")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_progress_photo_uuid` ON `progress_photo` (`uuid`)")
+            }
+        }
 
         /** v7 adds saved foods and drinks for quick re-logging. */
         val MIGRATION_6_7 = object : Migration(6, 7) {

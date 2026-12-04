@@ -29,6 +29,9 @@ import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material3.Tab
 import androidx.compose.material3.ButtonDefaults
@@ -129,25 +132,41 @@ import java.time.ZoneOffset
 import kotlin.math.roundToInt
 
 /**
- * Pages are laid out right-to-left to match the tabs: the day before (2) ← the Gym day being viewed (1) → Food (0).
- * A right swipe steps back one day; once it settles the pager quietly re-centres on the Gym page,
- * so a left swipe from any day opens Food. There is no swiping forward into later days.
- * With the Food section turned off in Settings there is no Food page: Gym is page 0 and the day before is 1.
+ * Pages are laid out right-to-left to match the tabs, with Progress as page 0:
+ * … ← two days ago ← yesterday ← today (Gym) → Food → Progress.
+ * Each day is its own page, so a right swipe goes back a day and a left swipe goes forward a day,
+ * until today; a left swipe from today opens Food. There are no pages after today.
+ * A section turned off in Settings has no page, and the pages to its left move down by one.
  */
-private class HomePages(foodEnabled: Boolean) {
+private class HomePages(foodEnabled: Boolean, progressEnabled: Boolean) {
+    /** -1 when the Progress section is off. */
+    val progress = if (progressEnabled) 0 else -1
     /** -1 when the Food section is off. */
-    val food = if (foodEnabled) 0 else -1
-    val gym = food + 1
-    val count = gym + 2
+    val food = if (foodEnabled) progress + 1 else -1
+    /** Today's Gym page; earlier days follow, one page each. */
+    val gym = maxOf(progress, food) + 1
+    val count = gym + DAYS_BACK + 1
 
-    fun dateFor(gymDate: LocalDate, today: LocalDate, page: Int): LocalDate = when (page) {
-        food -> today
-        gym -> gymDate
-        else -> gymDate.minusDays(1)
+    fun dateFor(today: LocalDate, page: Int): LocalDate =
+        if (page < gym) today else today.minusDays((page - gym).toLong())
+
+    fun pageFor(today: LocalDate, date: LocalDate): Int =
+        gym + java.time.temporal.ChronoUnit.DAYS.between(date, today).toInt().coerceIn(0, DAYS_BACK)
+
+    fun pageOf(tab: HomeTab) = when (tab) {
+        HomeTab.GYM -> gym
+        HomeTab.FOOD -> food
+        HomeTab.PROGRESS -> progress
     }
 }
 
-private enum class HomeTab(val label: String) { GYM("Gym"), FOOD("Food") }
+/** Door code is on; [path] is its photo, or null before one is added. */
+private data class DoorCodeState(val path: String?)
+
+/** How far back the Gym pages go (about ten years). */
+private const val DAYS_BACK = 3650
+
+private enum class HomeTab(val label: String) { GYM("Gym"), FOOD("Food"), PROGRESS("Progress") }
 
 private data class FabAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
@@ -169,22 +188,30 @@ fun DayScreen(
     onAddMeal: () -> Unit,
     onEditMeal: (Long) -> Unit,
     onFoodAnalytics: () -> Unit,
+    onTakeProgressPhoto: () -> Unit,
+    onOpenProgressPhoto: (Long) -> Unit,
 ) {
     val context = LocalContext.current
     val app = context.container
     val today = remember { LocalDate.now() }
-    val foodEnabled by remember { app.settings.settings.map { it.foodEnabled } }
-        .collectAsState(initial = remember { runBlocking { app.settings.current().foodEnabled } })
-    val pages = remember(foodEnabled) { HomePages(foodEnabled) }
+    val doorCode by remember { app.settings.settings.map { if (it.doorCodeEnabled) DoorCodeState(it.doorCodePath) else null } }
+        .collectAsState(initial = null)
+    var doorCodeOpen by remember { mutableStateOf(false) }
+    val sections by remember { app.settings.settings.map { it.foodEnabled to it.progressEnabled } }
+        .collectAsState(initial = remember { runBlocking { app.settings.current().let { it.foodEnabled to it.progressEnabled } } })
+    val (foodEnabled, progressEnabled) = sections
+    val pages = remember(sections) { HomePages(foodEnabled, progressEnabled) }
     val pager = rememberPagerState(initialPage = pages.gym) { pages.count }
-    /** The day shown on the Gym page. */
-    var gymDate by rememberSaveable { mutableStateOf(today) }
-    val currentDate = pages.dateFor(gymDate, today, pager.currentPage)
+    val currentDate = pages.dateFor(today, pager.currentPage)
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
     val drag = remember { SetDragState() }
     var fabOpen by remember { mutableStateOf(false) }
-    val tab = if (pager.currentPage == pages.food) HomeTab.FOOD else HomeTab.GYM
+    val tab = when {
+        pager.currentPage == pages.food -> HomeTab.FOOD
+        pager.currentPage == pages.progress -> HomeTab.PROGRESS
+        else -> HomeTab.GYM
+    }
     var datePickerOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<DayDialog?>(null) }
     val stopwatch by app.stopwatch.state.collectAsState()
@@ -213,30 +240,23 @@ fun DayScreen(
         }
     }
 
-    // Settled on "the day before": make it the Gym page so the next right swipe goes to Food.
-    // Settled on Food: the Gym page resets to today for when you come back.
-    LaunchedEffect(pager, pages) {
-        // Turning Food on or off shifts the page numbers: land back on the Gym page.
-        if (pager.currentPage != pages.gym) pager.scrollToPage(pages.gym)
-        snapshotFlow { pager.settledPage }.collect { page ->
-            when (page) {
-                pages.gym + 1 -> {
-                    gymDate = gymDate.minusDays(1)
-                    pager.scrollToPage(pages.gym)
-                }
-                pages.food -> gymDate = today
-            }
+    // Turning Food or Progress on or off shifts the page numbers: land back on today's Gym page.
+    // (Checked against the saved value so coming back from another screen keeps the day shown.)
+    var shownSections by rememberSaveable { mutableStateOf(sections.toString()) }
+    LaunchedEffect(pages) {
+        if (shownSections != sections.toString()) {
+            shownSections = sections.toString()
+            pager.scrollToPage(pages.gym)
         }
     }
     fun showGymDay(date: LocalDate) {
-        gymDate = date
-        scope.launch { pager.scrollToPage(pages.gym) }
+        scope.launch { pager.scrollToPage(pages.pageFor(today, date)) }
     }
 
     BackHandler(enabled = fabOpen) { fabOpen = false }
     BackHandler(enabled = selection != null) { selection = null }
-    // Back from Food returns to Gym.
-    BackHandler(enabled = !fabOpen && tab == HomeTab.FOOD) { scope.launch { pager.animateScrollToPage(pages.gym) } }
+    // Back from Food or Progress returns to Gym.
+    BackHandler(enabled = !fabOpen && tab != HomeTab.GYM) { scope.launch { pager.animateScrollToPage(pages.gym) } }
 
     var foodDialog by remember { mutableStateOf<String?>(null) }
     when (foodDialog) {
@@ -262,13 +282,14 @@ fun DayScreen(
             topBar = {
                 Column(Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
                     HomeTabs(
-                        tabs = if (foodEnabled) HomeTab.entries else listOf(HomeTab.GYM),
+                        tabs = HomeTab.entries.filter { pages.pageOf(it) >= 0 },
                         selected = tab,
                         onSelect = { t ->
                             fabOpen = false
-                            if (t == HomeTab.FOOD) scope.launch { pager.scrollToPage(pages.food) } else showGymDay(today)
+                            if (t == HomeTab.GYM) showGymDay(today) else scope.launch { pager.scrollToPage(pages.pageOf(t)) }
                         },
                         onSettings = { fabOpen = false; onSettings() },
+                        onDoorCode = if (doorCode != null) ({ fabOpen = false; doorCodeOpen = true }) else null,
                     )
                     val sel = selection
                     if (sel != null) {
@@ -293,7 +314,11 @@ fun DayScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            if (currentDate == today) "Today · ${formatDay(currentDate)}" else formatDay(currentDate),
+                            when {
+                                tab == HomeTab.PROGRESS -> "Progress photos"
+                                currentDate == today -> "Today · ${formatDay(currentDate)}"
+                                else -> formatDay(currentDate)
+                            },
                             style = MaterialTheme.typography.titleLarge,
                             modifier = Modifier.weight(1f).clickable(enabled = tab == HomeTab.GYM) { datePickerOpen = true },
                         )
@@ -324,6 +349,9 @@ fun DayScreen(
                         FabAction("Add Meal", Icons.Default.Restaurant, close(onAddMeal)),
                         FabAction("Add Water", Icons.Default.WaterDrop, close { foodDialog = "water" }),
                     )
+                    HomeTab.PROGRESS -> listOf(
+                        FabAction("Take Progress Photo", Icons.Default.PhotoCamera, close(onTakeProgressPhoto)),
+                    )
                 }
                 // Hidden while typing so it doesn't cover the weight/reps boxes above the keyboard.
                 if (!keyboardOpen && selection == null) FabMenu(open = fabOpen, onToggle = { fabOpen = !fabOpen }, actions = actions)
@@ -338,12 +366,22 @@ fun DayScreen(
                 beyondViewportPageCount = 1,
                 reverseLayout = true, // Food sits to the right of Gym, like the tabs.
                 // Keyed by date so re-centring after a step back keeps each day's list (and scroll) in place.
-                key = { page -> if (page == pages.food) -1L else pages.dateFor(gymDate, today, page).toEpochDay() },
+                key = { page ->
+                    when (page) {
+                        pages.food -> -1L
+                        pages.progress -> -2L
+                        else -> pages.dateFor(today, page).toEpochDay()
+                    }
+                },
                 modifier = Modifier.fillMaxSize(),
             ) { page ->
-                val date = pages.dateFor(gymDate, today, page)
+                val date = pages.dateFor(today, page)
                 if (page == pages.food) {
                     com.gymapp.ui.food.FoodPage(today, onEditMeal = { fabOpen = false; onEditMeal(it) })
+                    return@HorizontalPager
+                }
+                if (page == pages.progress) {
+                    com.gymapp.ui.progress.ProgressPage(onOpen = { fabOpen = false; onOpenProgressPhoto(it) })
                     return@HorizontalPager
                 }
                 DayPage(
@@ -351,7 +389,7 @@ fun DayScreen(
                     isCurrent = page == pager.currentPage,
                     expanded = expanded,
                     drag = drag,
-                    stopwatch = stopwatch,
+                    activeStopwatch = stopwatch,
                     controller = app.stopwatch,
                     topSetIds = topSetIds,
                     onToggle = { id ->
@@ -443,6 +481,10 @@ fun DayScreen(
         null -> Unit
     }
 
+    doorCode?.takeIf { doorCodeOpen }?.let { dc ->
+        com.gymapp.ui.doorcode.DoorCodeDialog(dc.path, onDismiss = { doorCodeOpen = false })
+    }
+
     if (datePickerOpen) {
         val state = rememberDatePickerState(
             selectableDates = object : SelectableDates {
@@ -474,7 +516,8 @@ private fun DayPage(
     isCurrent: Boolean,
     expanded: Set<Long>,
     drag: SetDragState,
-    stopwatch: StopwatchState?,
+    /** The workout timer, whichever day it belongs to; this page shows it only on that day. */
+    activeStopwatch: StopwatchState?,
     controller: StopwatchController,
     topSetIds: Set<Long>,
     onToggle: (Long) -> Unit,
@@ -490,6 +533,7 @@ private fun DayPage(
     onDrop: (SetKey, SetKey) -> Unit,
 ) {
     val app = LocalContext.current.container
+    val stopwatch = activeStopwatch?.takeIf { it.day == date.toEpochDay() }
     val entries by produceState<List<DayEntry>?>(null, date) {
         app.repository.observeDay(date).collect { value = it }
     }
@@ -533,7 +577,7 @@ private fun DayPage(
     val list = entries
     // Today, after a workout was finished and a new one started, each earlier workout's
     // exercises sit in a drop-down under its own finished timer, above the current timer.
-    val earlier = stopwatch?.takeIf { it.day == date.toEpochDay() }?.earlier.orEmpty()
+    val earlier = stopwatch?.earlier.orEmpty()
     val groups: List<List<DayEntry>> = when {
         list == null -> emptyList()
         earlier.isEmpty() -> listOf(list)
@@ -832,17 +876,29 @@ private fun FabMenu(open: Boolean, onToggle: () -> Unit, actions: List<FabAction
     }
 }
 
-/** "Gym" / "Food" tabs centered at the top of the home screen. */
+/** "Gym" / "Food" / "Progress" tabs centered at the top of the home screen, clear of the Settings button. */
 @Composable
-private fun HomeTabs(tabs: List<HomeTab>, selected: HomeTab, onSelect: (HomeTab) -> Unit, onSettings: () -> Unit) {
+private fun HomeTabs(
+    tabs: List<HomeTab>,
+    selected: HomeTab,
+    onSelect: (HomeTab) -> Unit,
+    onSettings: () -> Unit,
+    /** Shows the door code; null hides the button (Door code is off in Settings). */
+    onDoorCode: (() -> Unit)?,
+) {
     Box(Modifier.fillMaxWidth().padding(top = 4.dp), contentAlignment = Alignment.Center) {
+        if (onDoorCode != null) {
+            IconButton(onClick = onDoorCode, modifier = Modifier.align(Alignment.CenterStart).padding(start = 4.dp)) {
+                Icon(Icons.Default.QrCode2, contentDescription = "Show door code")
+            }
+        }
         IconButton(onClick = onSettings, modifier = Modifier.align(Alignment.CenterEnd).padding(end = 4.dp)) {
             Icon(Icons.Default.Settings, contentDescription = "Settings")
         }
         TabRow(
             selectedTabIndex = tabs.indexOf(selected).coerceAtLeast(0),
             containerColor = Color.Transparent,
-            modifier = Modifier.width(110.dp * tabs.size),
+            modifier = Modifier.padding(horizontal = 52.dp).widthIn(max = 110.dp * tabs.size).fillMaxWidth(),
         ) {
             tabs.forEach { t ->
                 Tab(

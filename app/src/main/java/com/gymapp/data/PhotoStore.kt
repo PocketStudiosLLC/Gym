@@ -12,7 +12,7 @@ import java.io.InputStream
 import kotlin.math.max
 import kotlin.math.min
 
-/** Stores exercise photos in app-private storage as square, compressed JPEGs. */
+/** Stores photos in app-private storage as compressed JPEGs: square for exercises and meals, full shape for progress photos. */
 class PhotoStore(private val context: Context) {
     val photoDir: File get() = File(context.filesDir, "photos").apply { mkdirs() }
 
@@ -43,6 +43,48 @@ class PhotoStore(private val context: Context) {
         val square = cropSquare(decoded, rotation)
         saveBitmap(square)
     }.getOrNull()
+
+    /**
+     * Reads the image at [uri], fixes its rotation and scales it so its longer side is at most
+     * [FULL_SIZE] px, keeping its shape (progress photos aren't cropped). Returns the saved path.
+     */
+    fun importFullPhoto(uri: Uri, dir: File = photoDir): String? = runCatching {
+        val resolver = context.contentResolver
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        resolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+
+        var sample = 1
+        while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= FULL_SIZE) sample *= 2
+        val decoded = resolver.openInputStream(uri)?.use {
+            BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
+        } ?: return null
+
+        val rotation = resolver.openInputStream(uri)?.use(::rotationOf) ?: 0f
+        val scale = min(1f, FULL_SIZE.toFloat() / max(decoded.width, decoded.height))
+        val m = Matrix().apply {
+            postScale(scale, scale)
+            postRotate(rotation)
+        }
+        saveBitmap(Bitmap.createBitmap(decoded, 0, 0, decoded.width, decoded.height, m, true), quality = 90, dir = dir)
+    }.getOrNull()
+
+    /**
+     * The door code photo lives in its own folder, outside [photoDir], so backup clean-up never
+     * removes it. Each new one gets a fresh name so the image cache never shows the old code.
+     */
+    val doorCodeDir: File get() = File(context.filesDir, "door_code").apply { mkdirs() }
+
+    fun importDoorCode(uri: Uri): String? = importFullPhoto(uri, doorCodeDir)
+
+    fun saveDoorCodeBytes(bytes: ByteArray): String =
+        File(doorCodeDir, "door_code_${System.nanoTime()}.jpg").apply { writeBytes(bytes) }.absolutePath
+
+    fun deleteDoorCode(path: String?) {
+        if (path == null) return
+        val f = File(path)
+        if (f.parentFile == doorCodeDir) f.delete()
+    }
 
     /** Saves raw JPEG bytes (used by backup import). */
     fun saveBytes(bytes: ByteArray): String {
@@ -85,9 +127,9 @@ class PhotoStore(private val context: Context) {
         return Bitmap.createBitmap(src, x, y, side, side, m, true)
     }
 
-    private fun saveBitmap(bmp: Bitmap): String {
-        val file = newPhotoFile()
-        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, 85, it) }
+    private fun saveBitmap(bmp: Bitmap, quality: Int = 85, dir: File = photoDir): String {
+        val file = File(dir, "photo_${System.nanoTime()}.jpg")
+        file.outputStream().use { bmp.compress(Bitmap.CompressFormat.JPEG, quality, it) }
         return file.absolutePath
     }
 
@@ -96,5 +138,6 @@ class PhotoStore(private val context: Context) {
 
     companion object {
         const val SIZE = 512
+        const val FULL_SIZE = 1600
     }
 }

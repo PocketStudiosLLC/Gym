@@ -20,8 +20,16 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Wallpaper
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.PhotoCamera
+import androidx.compose.material.icons.filled.BlurOn
+import androidx.compose.material.icons.filled.QrCode2
+import com.gymapp.ui.doorcode.DoorCodeSettings
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Download
@@ -164,6 +172,17 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                         ) { Text(label) }
                     }
                 }
+                // Background: the solid one for the mode above, or the phone's wallpaper behind the app.
+                val solid = if (settings.mode == ThemeMode.DARK) "Dark background" else "Light background"
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(false to solid, true to "Transparent").forEachIndexed { i, (wallpaper, label) ->
+                        SegmentedButton(
+                            selected = settings.wallpaper == wallpaper,
+                            onClick = { scope.launch { app.settings.setWallpaper(wallpaper) } },
+                            shape = SegmentedButtonDefaults.itemShape(i, 2),
+                        ) { Text(label) }
+                    }
+                }
                 Text("Theme color", style = MaterialTheme.typography.titleSmall)
                 // The picked color shows at once while dragging the wheel. Saving restarts on each
                 // change, so only the latest color is written and the app re-themes as it catches up.
@@ -171,17 +190,6 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                 LaunchedEffect(picked) { picked?.let { app.settings.setColor(it.toArgb()) } }
                 ThemeColorPicker(picked ?: Color(settings.color), onColorChange = { picked = it })
             }
-            Spacer(Modifier.padding(8.dp))
-            ListItem(
-                headlineContent = { Text("Use phone background") },
-                supportingContent = { Text("Show your wallpaper behind the app") },
-                leadingContent = { Icon(Icons.Default.Wallpaper, null) },
-                trailingContent = {
-                    Switch(checked = settings.wallpaper, onCheckedChange = { on -> scope.launch { app.settings.setWallpaper(on) } })
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { scope.launch { app.settings.setWallpaper(!settings.wallpaper) } },
-            )
         }
         SettingsTab.DATA -> Column(
             Modifier
@@ -189,20 +197,46 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 16.dp),
         ) {
-            ListItem(
-                headlineContent = { Text("Food section") },
-                supportingContent = { Text("Show the Food tab for meals, water and weigh-ins") },
-                leadingContent = { Icon(Icons.Default.Restaurant, null) },
-                trailingContent = {
-                    Switch(checked = settings.foodEnabled, onCheckedChange = { on -> scope.launch { app.settings.setFoodEnabled(on) } })
-                },
-                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-                modifier = Modifier.clickable { scope.launch { app.settings.setFoodEnabled(!settings.foodEnabled) } },
+            // Each section's switch also opens its settings below it: on shows them, off hides them.
+            ToggleRow(
+                title = "Food section",
+                subtitle = "Show the Food tab for meals, water and weigh-ins",
+                icon = Icons.Default.Restaurant,
+                checked = settings.foodEnabled,
+                onCheckedChange = { on -> scope.launch { app.settings.setFoodEnabled(on) } },
             )
+            AnimatedVisibility(visible = settings.foodEnabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                Column(Modifier.padding(top = 8.dp, bottom = 16.dp)) { ProfileSection() }
+            }
             HorizontalDivider()
-            Spacer(Modifier.padding(8.dp))
-            ProfileSection()
-            Spacer(Modifier.padding(8.dp))
+            ToggleRow(
+                title = "Progress photos",
+                subtitle = "Show the Progress tab for photos of your progress",
+                icon = Icons.Default.PhotoCamera,
+                checked = settings.progressEnabled,
+                onCheckedChange = { on -> scope.launch { app.settings.setProgressEnabled(on) } },
+            )
+            AnimatedVisibility(visible = settings.progressEnabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                ToggleRow(
+                    title = "Blur progress photos",
+                    subtitle = "Keep photos blurred until you open one and tap to show it",
+                    icon = Icons.Default.BlurOn,
+                    checked = settings.progressBlur,
+                    onCheckedChange = { on -> scope.launch { app.settings.setProgressBlur(on) } },
+                    modifier = Modifier.padding(start = 24.dp),
+                )
+            }
+            HorizontalDivider()
+            ToggleRow(
+                title = "Door code",
+                subtitle = "Keep the barcode or QR code you scan to get into the gym one tap away",
+                icon = Icons.Default.QrCode2,
+                checked = settings.doorCodeEnabled,
+                onCheckedChange = { on -> scope.launch { app.settings.setDoorCodeEnabled(on) } },
+            )
+            AnimatedVisibility(visible = settings.doorCodeEnabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                DoorCodeSettings(Modifier.padding(top = 4.dp, bottom = 16.dp))
+            }
             HorizontalDivider()
             SectionTitle("Backup")
             ListItem(
@@ -253,6 +287,7 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                             buildString {
                                 append("${backup.workoutDays} workout day(s), ${backup.exerciseCount} exercise(s), ${backup.setCount} set(s)")
                                 if (backup.foodCount > 0) append("\n${backup.foodCount} food, water and weight log(s)")
+                                if (backup.progressCount > 0) append("\n${backup.progressCount} progress photo(s)")
                                 if (backup.firstDate != null) append("\n${backup.firstDate} → ${backup.lastDate}")
                             },
                         )
@@ -289,7 +324,27 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
     }
 }
 
-private enum class SettingsTab(val label: String) { COLORS("Colors"), ROUTINES("Routines"), DATA("Data") }
+/** A setting with a switch; tapping anywhere on the row flips it. */
+@Composable
+private fun ToggleRow(
+    title: String,
+    subtitle: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = { Text(subtitle) },
+        leadingContent = { Icon(icon, null) },
+        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+        modifier = modifier.clickable { onCheckedChange(!checked) },
+    )
+}
+
+private enum class SettingsTab(val label: String) { ROUTINES("Routines"), DATA("Data"), COLORS("Colors") }
 
 @Composable
 private fun SectionTitle(text: String) {
