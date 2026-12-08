@@ -131,7 +131,12 @@ data class BSet(val setIndex: Int, val reps: Int, val weightLb: Double, val comp
 data class BSuperset(val uuid: String, val date: String, val colorIndex: Int, val members: List<BMember>)
 
 @Serializable
-data class BMember(val entryUuid: String, val startSetIndex: Int)
+data class BMember(
+    val entryUuid: String,
+    val startSetIndex: Int,
+    /** Added in app 0.1.7; null when the superset wasn't ended (and in older backups). */
+    val endSetIndex: Int? = null,
+)
 
 @Serializable
 data class BPreferences(
@@ -232,7 +237,7 @@ class BackupManager(
                     date = g.date.toString(),
                     colorIndex = g.colorIndex,
                     members = members[g.id].orEmpty().mapNotNull { m ->
-                        BMember(entryUuid[m.entryId] ?: return@mapNotNull null, m.startSetIndex)
+                        BMember(entryUuid[m.entryId] ?: return@mapNotNull null, m.startSetIndex, m.endSetIndex)
                     },
                 )
             },
@@ -404,11 +409,11 @@ class BackupManager(
                 val existingGroups = dao.allGroups().map { it.uuid }.toSet()
                 for (bs in d.supersets) {
                     if (bs.uuid in existingGroups) continue
-                    val members = bs.members.mapNotNull { m -> entryId[m.entryUuid]?.let { it to m.startSetIndex } }
+                    val members = bs.members.mapNotNull { m -> entryId[m.entryUuid]?.let { SupersetMember(0, it, m.startSetIndex, m.endSetIndex) } }
                     if (members.size < 2) continue
                     val date = runCatching { LocalDate.parse(bs.date) }.getOrNull() ?: continue
                     val gid = dao.insertGroup(SupersetGroup(uuid = bs.uuid, date = date, colorIndex = bs.colorIndex))
-                    members.forEach { (eid, start) -> dao.insertMember(SupersetMember(gid, eid, start)) }
+                    members.forEach { dao.insertMember(it.copy(groupId = gid)) }
                 }
 
                 // Food tracking.

@@ -20,8 +20,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
@@ -73,6 +72,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
@@ -101,14 +103,15 @@ data class EntryActions(
     val onAddSet: (weightLb: Double, reps: Int) -> Unit,
     val onEditSet: (WorkoutSet) -> Unit,
     val onEditExercise: () -> Unit,
-    val onMoveUp: (() -> Unit)?,
-    val onMoveDown: (() -> Unit)?,
+    /** Picks the exercise up so it can be dragged up or down its workout; null when it's the only one. */
+    val onMove: (() -> Unit)?,
     val onRemoveFromSuperset: () -> Unit,
+    /** Ends the entry's superset at this set: later sets are straight sets. */
+    val onEndSuperset: (WorkoutSet) -> Unit,
     /** "Delete" from the menu: starts picking exercises and sets to delete, with this one picked. */
     val onStartDelete: () -> Unit,
     val onToggleSelectEntry: () -> Unit,
     val onToggleSelectSet: (WorkoutSet) -> Unit,
-    val onDrop: (SetKey, SetKey) -> Unit,
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -132,19 +135,38 @@ fun EntryCard(
     var menuOpen by remember { mutableStateOf(false) }
     val chevron by animateFloatAsState(if (expanded) 180f else 0f, label = "chevron")
     val hoverHeader = drag.active && drag.hoverEntry == item.entry.id && !expanded
+    val moving = (drag.payload as? DragPayload.Entry)?.entryId == item.entry.id
+    val armed = drag.armed?.entryId == item.entry.id
+    // While moving an exercise, a line shows where it will land.
+    val dropLine = drag.moveTarget?.takeIf { it.targetId == item.entry.id }
+    val lineColor = MaterialTheme.colorScheme.primary
 
     DisposableEffect(item.entry.id) {
-        onDispose { drag.entryTargets.remove(item.entry.id) }
+        onDispose {
+            drag.entryTargets.remove(item.entry.id)
+            drag.cardTargets.remove(item.entry.id)
+        }
     }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
         modifier = Modifier
             .fillMaxWidth()
+            .onGloballyPositioned { drag.cardTargets[item.entry.id] = it.boundsInRoot() }
+            .drawWithContent {
+                drawContent()
+                if (dropLine != null) {
+                    // In the 10 dp gap above or below the card.
+                    val h = 3.dp.toPx()
+                    val y = if (dropLine.after) size.height + 5.dp.toPx() - h / 2 else -5.dp.toPx() - h / 2
+                    drawRoundRect(lineColor, topLeft = Offset(0f, y), size = Size(size.width, h), cornerRadius = CornerRadius(h / 2))
+                }
+            }
+            .alpha(if (moving) 0.4f else 1f)
             .then(
                 when {
                     entrySelected -> Modifier.border(2.dp, MaterialTheme.colorScheme.error, CardDefaults.shape)
-                    hoverHeader -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CardDefaults.shape)
+                    hoverHeader || armed || moving -> Modifier.border(2.dp, MaterialTheme.colorScheme.primary, CardDefaults.shape)
                     else -> Modifier
                 },
             ),
@@ -188,18 +210,28 @@ fun EntryCard(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
-                            if (ss != null && ssColor != null) {
+                            // One line per superset, each in its own color.
+                            item.supersets.forEach { info ->
+                                val color = supersetColor(info.colorIndex)
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Icon(Icons.Default.Link, null, tint = ssColor, modifier = Modifier.size(14.dp))
+                                    Icon(Icons.Default.Link, null, tint = color, modifier = Modifier.size(14.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(
-                                        "Superset with ${ss.partnerNames.joinToString(", ")}",
+                                        "Superset with ${info.partnerNames.joinToString(", ")}" +
+                                            if (info.endSetIndex != null) " · ended" else "",
                                         style = MaterialTheme.typography.labelMedium,
-                                        color = ssColor,
+                                        color = color,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                     )
                                 }
+                            }
+                            if (armed) {
+                                Text(
+                                    "Drag to move · tap elsewhere to cancel",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
                             }
                         }
                         Spacer(Modifier.width(8.dp))
@@ -228,17 +260,21 @@ fun EntryCard(
                     Column(Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         item.sets.forEach { set ->
+                            val setSs = item.supersetFor(set.setIndex)
                             SetRow(
                                 entryName = item.exercise.name,
                                 set = set,
                                 isTop = set.id in topSetIds,
-                                inSuperset = item.isInSuperset(set),
-                                ssColor = ssColor,
+                                inSuperset = setSs != null,
+                                ssColor = setSs?.let { supersetColor(it.colorIndex) },
                                 drag = drag,
                                 selecting = selecting,
                                 selected = entrySelected || (selection != null && set.id in selection.sets),
                                 onTap = { if (selecting) actions.onToggleSelectSet(set) else actions.onEditSet(set) },
-                                onDrop = actions.onDrop,
+                                // Already the superset's last set: nothing to end.
+                                onEndSuperset = if (setSs != null && setSs.endSetIndex != set.setIndex) {
+                                    { actions.onEndSuperset(set) }
+                                } else null,
                             )
                         }
                         if (!selecting) QuickAddSet(
@@ -358,18 +394,11 @@ private fun EntryMenu(open: Boolean, inSuperset: Boolean, actions: EntryActions,
             leadingIcon = { Icon(Icons.Default.Edit, null) },
             onClick = { onClose(); actions.onEditExercise() },
         )
-        actions.onMoveUp?.let { up ->
+        actions.onMove?.let { move ->
             DropdownMenuItem(
-                text = { Text("Move up") },
-                leadingIcon = { Icon(Icons.Default.ArrowUpward, null) },
-                onClick = { onClose(); up() },
-            )
-        }
-        actions.onMoveDown?.let { down ->
-            DropdownMenuItem(
-                text = { Text("Move down") },
-                leadingIcon = { Icon(Icons.Default.ArrowDownward, null) },
-                onClick = { onClose(); down() },
+                text = { Text("Move") },
+                leadingIcon = { Icon(Icons.Default.SwapVert, null) },
+                onClick = { onClose(); move() },
             )
         }
         if (inSuperset) {
@@ -398,16 +427,17 @@ private fun SetRow(
     selecting: Boolean,
     selected: Boolean,
     onTap: () -> Unit,
-    onDrop: (SetKey, SetKey) -> Unit,
+    /** Offered by tapping the set's SS badge; null = the badge does nothing. */
+    onEndSuperset: (() -> Unit)?,
 ) {
     val key = SetKey(set.entryId, set.setIndex)
+    var menuOpen by remember { mutableStateOf(false) }
     val haptic = LocalHapticFeedback.current
     var coords by remember { mutableStateOf<LayoutCoordinates?>(null) }
     val tap by rememberUpdatedState(onTap)
-    val drop by rememberUpdatedState(onDrop)
     val label = "$entryName · Set ${set.setIndex}"
     val isTarget = drag.hoverTarget == key
-    val isSource = drag.payload?.key == key
+    val isSource = (drag.payload as? DragPayload.Set)?.key == key
 
     DisposableEffect(key) { onDispose { drag.setTargets.remove(key) } }
 
@@ -434,21 +464,16 @@ private fun SetRow(
                     detectTapGestures(onTap = { tap() })
                     return@pointerInput
                 }
-                detectTapOrLongPressDrag(
+                // The drag itself is followed (and dropped) by SetDragState.trackDrags on the screen root.
+                detectTapOrLongPress(
                     coordinates = { coords },
                     onTap = { tap() },
-                    onDragStart = { at ->
+                    onLongPress = { at, id ->
+                        // Already dragging (e.g. this set's exercise is being moved): leave that alone.
+                        if (drag.active) return@detectTapOrLongPress
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                        drag.start(DragPayload(key, label), at)
+                        drag.start(DragPayload.Set(key, label), at, id)
                     },
-                    onDrag = { drag.move(it) },
-                    onDragEnd = {
-                        drag.end()?.let { (src, dst) ->
-                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                            drop(src, dst)
-                        }
-                    },
-                    onDragCancel = { drag.cancel() },
                 )
             }
             .semantics {
@@ -488,13 +513,32 @@ private fun SetRow(
         }
         Spacer(Modifier.weight(1f))
         if (inSuperset && ssColor != null) {
+            // Tap the badge to end the superset at this set.
             Box(
                 Modifier
-                    .padding(end = 12.dp)
-                    .background(ssColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                    .fillMaxHeight()
+                    .then(
+                        if (onEndSuperset != null && !selecting) {
+                            Modifier.clickable(onClickLabel = "Superset options") { menuOpen = true }
+                        } else Modifier,
+                    )
+                    .padding(start = 8.dp, end = 12.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                Text("SS", style = MaterialTheme.typography.labelSmall, color = ssColor, fontWeight = FontWeight.Bold)
+                Box(
+                    Modifier
+                        .background(ssColor.copy(alpha = 0.2f), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp),
+                ) {
+                    Text("SS", style = MaterialTheme.typography.labelSmall, color = ssColor, fontWeight = FontWeight.Bold)
+                }
+                DropdownMenu(expanded = menuOpen && onEndSuperset != null, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text("End superset here") },
+                        leadingIcon = { Icon(Icons.Default.LinkOff, null) },
+                        onClick = { menuOpen = false; onEndSuperset?.invoke() },
+                    )
+                }
             }
         }
         if (selecting) {

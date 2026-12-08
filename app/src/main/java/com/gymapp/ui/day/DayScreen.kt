@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.isImeVisible
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material.icons.filled.MonitorWeight
 import androidx.compose.material.icons.filled.Restaurant
@@ -106,6 +107,10 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -166,7 +171,7 @@ private data class DoorCodeState(val path: String?)
 /** How far back the Gym pages go (about ten years). */
 private const val DAYS_BACK = 3650
 
-private enum class HomeTab(val label: String) { GYM("Gym"), FOOD("Food"), PROGRESS("Progress") }
+private enum class HomeTab(val label: String) { GYM("Gym"), FOOD("Food"), PROGRESS("Pics") }
 
 private data class FabAction(val label: String, val icon: ImageVector, val onClick: () -> Unit)
 
@@ -214,14 +219,22 @@ fun DayScreen(
     }
     var datePickerOpen by remember { mutableStateOf(false) }
     var dialog by remember { mutableStateOf<DayDialog?>(null) }
+    /** New Exercise / Start Exercise / Start Routine tapped on an earlier day: asks which day it goes on, then runs. */
+    var askDay by remember { mutableStateOf<((LocalDate) -> Unit)?>(null) }
     val stopwatch by app.stopwatch.state.collectAsState()
+    val stopwatchHistory by app.stopwatch.history.collectAsState()
     val topSetIds by remember { app.repository.observeTopSetIds() }.collectAsState(initial = emptySet())
     val keyboardOpen = WindowInsets.isImeVisible
     val expanded by app.expandedEntries.collectAsState()
     /** Non-null while picking exercises and sets to delete. */
     var selection by remember { mutableStateOf<DeleteSelection?>(null) }
     // Picking is for one day: leaving it (swiping days, switching tabs) drops the selection.
-    LaunchedEffect(currentDate, tab) { selection = null }
+    LaunchedEffect(currentDate, tab) {
+        selection = null
+        drag.disarm()
+    }
+    val haptic = LocalHapticFeedback.current
+    var rootOrigin by remember { mutableStateOf(Offset.Zero) }
 
     fun showUndo(message: String, undo: suspend () -> Unit) {
         scope.launch {
@@ -255,6 +268,7 @@ fun DayScreen(
 
     BackHandler(enabled = fabOpen) { fabOpen = false }
     BackHandler(enabled = selection != null) { selection = null }
+    BackHandler(enabled = drag.armed != null) { drag.disarm() }
     // Back from Food or Progress returns to Gym.
     BackHandler(enabled = !fabOpen && tab != HomeTab.GYM) { scope.launch { pager.animateScrollToPage(pages.gym) } }
 
@@ -277,7 +291,29 @@ fun DayScreen(
             com.gymapp.QuickAdd.MEAL -> onAddMeal()
         }
     }
-    Box(Modifier.fillMaxSize()) {
+    Box(
+        Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { rootOrigin = it.positionInRoot() }
+            // Follows every drag (a set onto another exercise, or an exercise being moved) to its drop,
+            // even when the row it started from scrolls out of view.
+            .pointerInput(drag) {
+                with(drag) {
+                    trackDrags(
+                        origin = { rootOrigin },
+                        onSetDrop = { src, dst ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onDrop(src, dst)
+                        },
+                        onMove = { id, target ->
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            scope.launch { app.write { app.repository.moveEntryTo(id, target.targetId, target.after) } }
+                        },
+                        onPickUp = { haptic.performHapticFeedback(HapticFeedbackType.LongPress) },
+                    )
+                }
+            },
+    ) {
         Scaffold(
             topBar = {
                 Column(Modifier.background(MaterialTheme.colorScheme.background).statusBarsPadding()) {
@@ -337,10 +373,16 @@ fun DayScreen(
                 fun close(action: () -> Unit): () -> Unit = { fabOpen = false; action() }
                 val actions = when (tab) {
                     HomeTab.GYM -> listOf(
-                        FabAction("New Exercise", Icons.Default.AddCircle, close { onNewExercise(currentDate) }),
+                        FabAction("New Exercise", Icons.Default.AddCircle, close {
+                            if (currentDate == today) onNewExercise(today) else askDay = onNewExercise
+                        }),
                         FabAction("Analytics", Icons.Default.Insights, close { onAnalytics(currentDate) }),
-                        FabAction("Start Routine", Icons.Default.FormatListNumbered, close { onStartRoutine(currentDate) }),
-                        FabAction("Start Exercise", Icons.Default.FitnessCenter, close { onStartExercise(currentDate) }),
+                        FabAction("Start Routine", Icons.Default.FormatListNumbered, close {
+                            if (currentDate == today) onStartRoutine(today) else askDay = onStartRoutine
+                        }),
+                        FabAction("Start Exercise", Icons.Default.FitnessCenter, close {
+                            if (currentDate == today) onStartExercise(today) else askDay = onStartExercise
+                        }),
                     )
                     HomeTab.FOOD -> listOf(
                         FabAction("Analytics", Icons.Default.Insights, close(onFoodAnalytics)),
@@ -390,6 +432,7 @@ fun DayScreen(
                     expanded = expanded,
                     drag = drag,
                     activeStopwatch = stopwatch,
+                    pastStopwatch = stopwatchHistory[date.toEpochDay()],
                     controller = app.stopwatch,
                     topSetIds = topSetIds,
                     onToggle = { id ->
@@ -399,17 +442,21 @@ fun DayScreen(
                     onAddSet = { entryId, w, r -> scope.launch { app.write { app.repository.addSet(entryId, r, w) } } },
                     onEditSet = { e, s -> dialog = DayDialog.EditSet(e, s) },
                     onEditExercise = onEditExercise,
-                    onMove = { id, delta -> scope.launch { app.write { app.repository.moveEntry(id, delta) } } },
                     onRemoveFromSuperset = { id ->
                         scope.launch {
                             val snap = app.write { app.repository.removeFromSuperset(id) }
                             if (snap != null) showUndo("Removed from superset") { app.repository.restore(snap) }
                         }
                     },
+                    onEndSuperset = { id, setIndex ->
+                        scope.launch {
+                            val snap = app.write { app.repository.endSuperset(id, setIndex) }
+                            if (snap != null) showUndo("Superset ended") { app.repository.restore(snap) }
+                        }
+                    },
                     selection = selection,
                     onStartDelete = { id -> fabOpen = false; selection = DeleteSelection(entries = setOf(id)) },
                     onSelection = { change -> selection = selection?.let(change) },
-                    onDrop = onDrop,
                 )
             }
             // Scrim behind the open FAB menu: tapping outside closes it.
@@ -485,6 +532,30 @@ fun DayScreen(
         com.gymapp.ui.doorcode.DoorCodeDialog(dc.path, onDismiss = { doorCodeOpen = false })
     }
 
+    askDay?.let { start ->
+        AlertDialog(
+            onDismissRequest = { askDay = null },
+            title = { Text("Add to which day?") },
+            text = { Text("You're looking at ${formatDay(currentDate)}. Add the workout to that day, or to today?") },
+            confirmButton = {
+                TextButton(onClick = {
+                    askDay = null
+                    showGymDay(today)
+                    start(today)
+                }) { Text("Today") }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { askDay = null }) { Text("Cancel") }
+                    TextButton(onClick = {
+                        askDay = null
+                        start(currentDate)
+                    }) { Text(formatDay(currentDate)) }
+                }
+            },
+        )
+    }
+
     if (datePickerOpen) {
         val state = rememberDatePickerState(
             selectableDates = object : SelectableDates {
@@ -518,6 +589,8 @@ private fun DayPage(
     drag: SetDragState,
     /** The workout timer, whichever day it belongs to; this page shows it only on that day. */
     activeStopwatch: StopwatchState?,
+    /** This day's finished workouts, when it's an earlier day the timer has moved on from. */
+    pastStopwatch: StopwatchState?,
     controller: StopwatchController,
     topSetIds: Set<Long>,
     onToggle: (Long) -> Unit,
@@ -525,15 +598,15 @@ private fun DayPage(
     onAddSet: (entryId: Long, weightLb: Double, reps: Int) -> Unit,
     onEditSet: (DayEntry, WorkoutSet) -> Unit,
     onEditExercise: (Long) -> Unit,
-    onMove: (Long, Int) -> Unit,
     onRemoveFromSuperset: (Long) -> Unit,
+    onEndSuperset: (entryId: Long, setIndex: Int) -> Unit,
     selection: DeleteSelection?,
     onStartDelete: (entryId: Long) -> Unit,
     onSelection: ((DeleteSelection) -> DeleteSelection) -> Unit,
-    onDrop: (SetKey, SetKey) -> Unit,
 ) {
     val app = LocalContext.current.container
-    val stopwatch = activeStopwatch?.takeIf { it.day == date.toEpochDay() }
+    val liveStopwatch = activeStopwatch?.takeIf { it.day == date.toEpochDay() }
+    val stopwatch = liveStopwatch ?: pastStopwatch
     val entries by produceState<List<DayEntry>?>(null, date) {
         app.repository.observeDay(date).collect { value = it }
     }
@@ -542,20 +615,31 @@ private fun DayPage(
     /** Entry whose weight box should take focus next (after a superset partner logs a set). */
     var focusEntry by remember { mutableStateOf<Long?>(null) }
     var listBounds by remember { mutableStateOf(Rect.Zero) }
-    val edge = with(LocalDensity.current) { 72.dp.toPx() }
+    val density = LocalDensity.current
+    val edge = with(density) { 80.dp.toPx() }
+    // Auto-scroll speed while held at the top or bottom edge: slow at the edge zone's start,
+    // a bit faster right at (or past) the edge.
+    val minSpeed = with(density) { 120.dp.toPx() } // per second
+    val maxSpeed = with(density) { 360.dp.toPx() }
 
-    // Auto-scroll while dragging a set near the top or bottom of the list.
+    // Auto-scroll while dragging a set or an exercise near the top or bottom of the list.
     LaunchedEffect(isCurrent, drag.active) {
         if (!isCurrent || !drag.active) return@LaunchedEffect
+        var last = withFrameNanos { it }
         while (drag.active) {
+            val now = withFrameNanos { it }
+            val dt = ((now - last) / 1_000_000_000f).coerceAtMost(0.05f)
+            last = now
             val y = drag.pointer.y
-            val speed = when {
-                y < listBounds.top + edge -> -((listBounds.top + edge - y) / edge).coerceIn(0f, 1f) * 24f
-                y > listBounds.bottom - edge -> ((y - (listBounds.bottom - edge)) / edge).coerceIn(0f, 1f) * 24f
+            val depth = when {
+                y < listBounds.top + edge -> -((listBounds.top + edge - y) / edge).coerceIn(0f, 1f)
+                y > listBounds.bottom - edge -> ((y - (listBounds.bottom - edge)) / edge).coerceIn(0f, 1f)
                 else -> 0f
             }
-            if (speed != 0f) listState.scrollBy(speed)
-            delay(16)
+            if (depth != 0f) {
+                val speed = minSpeed + (maxSpeed - minSpeed) * kotlin.math.abs(depth)
+                listState.scrollBy(kotlin.math.sign(depth) * speed * dt)
+            }
         }
     }
 
@@ -609,6 +693,8 @@ private fun DayPage(
 
     LazyColumn(
         state = listState,
+        // While dragging, the finger moves the dragged thing; the list only auto-scrolls at the edges.
+        userScrollEnabled = !drag.active,
         contentPadding = PaddingValues(start = 12.dp, end = 12.dp, top = 4.dp, bottom = 96.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         modifier = Modifier
@@ -629,7 +715,8 @@ private fun DayPage(
                 )
                 DayRow.Timer -> StopwatchCard(
                     stopwatch!!,
-                    controller,
+                    // An earlier day's finished timer just shows its time.
+                    controller.takeIf { liveStopwatch != null },
                     number = if (earlier.isEmpty()) null else earlier.size + 1,
                     exercises = groups.lastOrNull()?.size ?: 0,
                     open = !currentCollapsed,
@@ -645,9 +732,6 @@ private fun DayPage(
                     val item = row.item
                     val group = row.group
                     val all = list.orEmpty()
-                    val index = group.indexOf(item)
-                    // Move up/down stays inside this workout: jump to the neighbour in the group.
-                    fun moveTo(neighbour: DayEntry) = onMove(item.entry.id, all.indexOf(neighbour) - all.indexOf(item))
                     dividers[item.entry.id]?.let { name -> RoutineDivider(name) }
                     EntryCard(
                         item = item,
@@ -671,13 +755,15 @@ private fun DayPage(
                             },
                             onEditSet = { onEditSet(item, it) },
                             onEditExercise = { onEditExercise(item.exercise.id) },
-                            onMoveUp = if (index > 0) ({ moveTo(group[index - 1]) }) else null,
-                            onMoveDown = if (index < group.lastIndex) ({ moveTo(group[index + 1]) }) else null,
+                            // Moving stays inside this workout.
+                            onMove = if (group.size > 1) ({
+                                drag.arm(DragPayload.Entry(item.entry.id, group.map { it.entry.id }, item.exercise.name))
+                            }) else null,
                             onRemoveFromSuperset = { onRemoveFromSuperset(item.entry.id) },
+                            onEndSuperset = { set -> onEndSuperset(item.entry.id, set.setIndex) },
                             onStartDelete = { onStartDelete(item.entry.id) },
                             onToggleSelectEntry = { onSelection { it.toggleEntry(item.entry.id) } },
                             onToggleSelectSet = { set -> onSelection { it.toggleSet(set) } },
-                            onDrop = onDrop,
                         ),
                     )
                 }
@@ -711,8 +797,12 @@ private sealed interface DayRow {
  * or null when [item] isn't in a superset.
  */
 private fun nextInSuperset(list: List<DayEntry>, item: DayEntry): Long? {
-    val group = item.superset?.groupId ?: return null
-    val members = list.filter { it.superset?.groupId == group }
+    // The superset the set just logged belongs to; none when it's a straight set (e.g. after one ended).
+    val logged = (item.sets.maxOfOrNull { it.setIndex } ?: 0) + 1
+    val group = item.supersetFor(logged)?.groupId ?: return null
+    // Partners whose next set is still in this superset (not ones that already ended it).
+    fun nextSet(e: DayEntry) = (e.sets.maxOfOrNull { it.setIndex } ?: 0) + 1
+    val members = list.filter { e -> e.entry.id == item.entry.id || e.supersetFor(nextSet(e))?.groupId == group }
     if (members.size < 2) return null
     val i = members.indexOfFirst { it.entry.id == item.entry.id }
     return members[(i + 1) % members.size].entry.id
@@ -790,7 +880,8 @@ private fun FinishedWorkoutCard(number: Int, workout: FinishedWorkout, exercises
 @Composable
 private fun StopwatchCard(
     state: StopwatchState,
-    controller: StopwatchController,
+    /** Null for an earlier day's finished workout: no pause or stop buttons. */
+    controller: StopwatchController?,
     number: Int? = null,
     exercises: Int,
     open: Boolean,
@@ -833,16 +924,18 @@ private fun StopwatchCard(
                     fontWeight = FontWeight.SemiBold,
                 )
             }
-            FilledTonalIconButton(onClick = { if (state.running) controller.pause() else controller.resume() }) {
-                Icon(
-                    if (state.running) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = if (state.running) "Pause stopwatch" else "Resume stopwatch",
-                )
-            }
-            Spacer(Modifier.width(8.dp))
-            // Finishes the workout but keeps its time on screen. (Pause is what stops the clock.)
-            FilledTonalIconButton(onClick = { controller.finish() }, enabled = !state.stopped) {
-                Icon(Icons.Default.Stop, contentDescription = "Finish workout")
+            if (controller != null) {
+                FilledTonalIconButton(onClick = { if (state.running) controller.pause() else controller.resume() }) {
+                    Icon(
+                        if (state.running) Icons.Default.Pause else Icons.Default.PlayArrow,
+                        contentDescription = if (state.running) "Pause stopwatch" else "Resume stopwatch",
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                // Finishes the workout but keeps its time on screen. (Pause is what stops the clock.)
+                FilledTonalIconButton(onClick = { controller.finish() }, enabled = !state.stopped) {
+                    Icon(Icons.Default.Stop, contentDescription = "Finish workout")
+                }
             }
             Icon(
                 Icons.Default.ExpandMore,
@@ -876,7 +969,7 @@ private fun FabMenu(open: Boolean, onToggle: () -> Unit, actions: List<FabAction
     }
 }
 
-/** "Gym" / "Food" / "Progress" tabs centered at the top of the home screen, clear of the Settings button. */
+/** "Gym" / "Food" / "Pics" tabs centered at the top of the home screen, clear of the Settings button. */
 @Composable
 private fun HomeTabs(
     tabs: List<HomeTab>,

@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.QrCode2
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import com.gymapp.ui.doorcode.DoorCodeSettings
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -197,26 +199,39 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 16.dp),
         ) {
-            // Each section's switch also opens its settings below it: on shows them, off hides them.
+            // The switch turns a section on or off (on also opens its settings below it). Tapping the
+            // rest of the row collapses or expands those settings while the section is on.
+            var foodExpanded by rememberSaveable { mutableStateOf(true) }
+            var progressExpanded by rememberSaveable { mutableStateOf(true) }
             ToggleRow(
                 title = "Food section",
                 subtitle = "Show the Food tab for meals, water and weigh-ins",
                 icon = Icons.Default.Restaurant,
                 checked = settings.foodEnabled,
-                onCheckedChange = { on -> scope.launch { app.settings.setFoodEnabled(on) } },
+                onCheckedChange = { on ->
+                    if (on) foodExpanded = true
+                    scope.launch { app.settings.setFoodEnabled(on) }
+                },
+                expanded = foodExpanded,
+                onExpandedChange = { foodExpanded = it },
             )
-            AnimatedVisibility(visible = settings.foodEnabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            AnimatedVisibility(visible = settings.foodEnabled && foodExpanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 Column(Modifier.padding(top = 8.dp, bottom = 16.dp)) { ProfileSection() }
             }
             HorizontalDivider()
             ToggleRow(
                 title = "Progress photos",
-                subtitle = "Show the Progress tab for photos of your progress",
+                subtitle = "Show the Pics tab for photos of your progress",
                 icon = Icons.Default.PhotoCamera,
                 checked = settings.progressEnabled,
-                onCheckedChange = { on -> scope.launch { app.settings.setProgressEnabled(on) } },
+                onCheckedChange = { on ->
+                    if (on) progressExpanded = true
+                    scope.launch { app.settings.setProgressEnabled(on) }
+                },
+                expanded = progressExpanded,
+                onExpandedChange = { progressExpanded = it },
             )
-            AnimatedVisibility(visible = settings.progressEnabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+            AnimatedVisibility(visible = settings.progressEnabled && progressExpanded, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 ToggleRow(
                     title = "Blur progress photos",
                     subtitle = "Keep photos blurred until you open one and tap to show it",
@@ -324,7 +339,11 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
     }
 }
 
-/** A setting with a switch; tapping anywhere on the row flips it. */
+/**
+ * A setting with a switch. Without [onExpandedChange], tapping anywhere on the row flips it.
+ * With it, only the switch flips the setting; tapping the rest of the row collapses or expands the
+ * section's settings below it (while the setting is on), and an arrow shows which way it will go.
+ */
 @Composable
 private fun ToggleRow(
     title: String,
@@ -333,14 +352,32 @@ private fun ToggleRow(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
+    expanded: Boolean = true,
+    onExpandedChange: ((Boolean) -> Unit)? = null,
 ) {
+    val rowClick = when {
+        onExpandedChange == null -> Modifier.clickable { onCheckedChange(!checked) }
+        checked -> Modifier.clickable(onClickLabel = if (expanded) "Collapse" else "Expand") { onExpandedChange(!expanded) }
+        else -> Modifier
+    }
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(subtitle) },
         leadingContent = { Icon(icon, null) },
-        trailingContent = { Switch(checked = checked, onCheckedChange = onCheckedChange) },
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onExpandedChange != null && checked) {
+                    Icon(
+                        if (expanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        modifier = Modifier.padding(end = 8.dp),
+                    )
+                }
+                Switch(checked = checked, onCheckedChange = onCheckedChange)
+            }
+        },
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
-        modifier = modifier.clickable { onCheckedChange(!checked) },
+        modifier = modifier.then(rowClick),
     )
 }
 

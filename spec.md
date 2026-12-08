@@ -44,7 +44,7 @@ Gym App is an offline-first Android app for logging strength workouts. For each 
 ```
 App launch
   └── Day Screen (opens on today)
-        ├── swipe right → previous day / swipe left → next day, up to today, then Food tab → Progress tab (when on)
+        ├── swipe right → previous day / swipe left → next day, up to today, then Food tab → Pics tab (when on)
         ├── Active Timer card (stopwatch, when running): pause/resume, stop
         ├── Exercise Entry (tap → expand/collapse set list)
         │     └── Set row (tap → edit/delete; long-press + drag → superset)
@@ -77,7 +77,7 @@ The app always opens to the current date.
 - The card appears on whichever day is being shown, because the timer is global and not tied to a day.
 
 **Exercise list**
-- Rows are ordered by when each entry was added. The user can reorder rows with *Move up* / *Move down* in the row's long-press menu. A drag handle wasn't used, because long-press-and-drag is reserved for supersets.
+- Rows are ordered by when each entry was added. To reorder, long-press the row and choose *Move*: the card is outlined ("Drag to move · tap elsewhere to cancel"); drag it up or down and a line shows where it will land. Moving stays inside the exercise's workout. Holding it near the top or bottom edge scrolls the list slowly (about 120–360 dp/s, faster nearer the edge). Back, or touching anywhere else, cancels. (Long-press-and-drag on its own is reserved for supersets, hence the menu step.)
 - Each row shows:
   - **Left:** exercise name (primary text) and its muscle groups as small chips, e.g. `Chest` `Triceps`.
   - **Summary line:** set count and best set, e.g. "4 sets · top 225 lb × 5".
@@ -128,7 +128,7 @@ When a row is expanded, its sets appear inline below it:
 
 **Gesture**
 1. Long-press a set row in Exercise A. The set lifts and follows the finger, with a haptic tick.
-2. Drag it over a set row in Exercise B. The target set highlights. The list auto-scrolls near the top and bottom edges.
+2. Drag it over a set row in Exercise B. The target set highlights. Holding it near the top or bottom edge scrolls the list slowly, as for moving an exercise; the drag carries on even after the set's own row scrolls out of view.
 3. Release. A superset is created that starts at **set *i* of A** and **set *j* of B**.
 
 Day swiping is turned off while a set is being dragged.
@@ -138,7 +138,9 @@ Day swiping is turned off while a set is being dragged.
 - The group is given the next unused color from the superset palette (§5). Both entries show it.
 - **Adding a third exercise:** dragging a set from Exercise C onto any set already in a superset adds C to that group (a tri-set or giant set) from that set onward.
 - **Undo:** after a drop, a snackbar reads "Superset created · Undo".
-- **Ending a superset:** long-press the entry and choose *Remove from superset*. When a group drops to fewer than 2 members, it's removed.
+- **Removing from a superset:** long-press the entry and choose *Remove from superset* (its latest superset). When a group drops to fewer than 2 members, it's removed.
+- **Ending a superset at a set:** tap a set's **SS** badge and choose *End superset here*. That set is that exercise's last set in the superset; its later sets are straight sets. Only the tapped exercise ends: the others carry on, unless that leaves just one, which then ends at the same round (counted from where it joined). A snackbar offers Undo. Data model v9 adds `superset_member.endSetIndex` (nullable INTEGER).
+- **A new superset after ending one:** an exercise's later sets can start another superset (drag one onto another exercise's set). It gets a color not used yet that day, so it never matches the earlier, ended superset; each set row shows the color of the superset it's in, and the card lists each superset on its own line. Data model v10 makes `superset_member.entryId` non-unique: an entry has one row per superset, over non-overlapping runs of sets.
 - **Invalid drops:** dropping onto a set of the same exercise, or onto empty space, does nothing and the set animates back.
 - **Collapsed rows as targets:** a drop target must be an expanded row. **[ASSUMPTION]** Hovering over a collapsed row for about 600 ms auto-expands it so its sets can be targeted.
 
@@ -159,7 +161,9 @@ Settings is not in the menu; it's the gear icon at the top right.
 
 **Food tab** (§4.10), top to bottom: Analytics, Save, Add Weight, Add Meal, Add Water.
 
-**Progress tab** (§4.12): Take Progress Photo.
+On an earlier day, **New Exercise**, **Start Exercise** and **Start Routine** first ask which day to add to: that day, or **Today** (which also jumps to today's page).
+
+**Pics tab** (§4.12): Take Progress Photo.
 
 Tapping outside the menu, or pressing Back, dismisses it.
 
@@ -202,7 +206,7 @@ The Gym Timer is a **stopwatch** that times the workout. There's no countdown or
 - The timer belongs to one day and shows only on that day's page, never on other days.
 - Logging on today's page starts it. With nothing added or logged for 5 minutes, it stops itself, keeping its time.
 - Logging again within **2 hours** of the last exercise or set picks the same workout back up. After 2 hours with nothing logged, a **new workout** starts with its own timer, below the earlier one; the earlier one shows as "Workout 1 · finished" and opens to show its exercises.
-- A new day always starts a new timer, at the top of that day's page.
+- A new day always starts a new timer, at the top of that day's page. The earlier day keeps its finished workout time(s) on its own page, shown without pause/stop buttons.
 
 **The Active Timer card** (top of the Day screen, §4.1)
 - Shows the elapsed time in large digits, with **Pause/Resume** and **Stop**.
@@ -228,8 +232,8 @@ A screen of charts, with a **1 Day / 1 Week** toggle at the top.
 ### 4.9 Settings
 
 Settings has three tabs, left to right: **Routines** (build and manage routines, §4.11), **Data**, and **Colors** (mode, background and theme color, below; selected when Settings opens). Data, from the top, has:
-- **Food section** switch. It also works as the drop-down for the profile below it: the profile (daily calories and body details) shows while Food is on and hides when it's off.
-- **Progress photos** switch (off by default). Turning it on adds the Progress tab (§4.12) and shows, below it, **Blur progress photos** (on by default).
+- **Food section** switch. Turning it on shows the profile (daily calories and body details) below it; off hides it. While on, tapping the row (anywhere but the switch) collapses or expands the profile; an arrow beside the switch shows which.
+- **Progress photos** switch (off by default). Turning it on adds the Pics tab (§4.12) and shows, below it, **Blur progress photos** (on by default). While on, tapping the row (anywhere but the switch) collapses or expands that setting, as for Food.
 - **Door code** switch (off by default). Turning it on shows, below it, the saved code (tap to preview) with **Take Photo**/**Retake** and **Upload** (gallery) buttons and **Remove door code**, and adds a QR button to the top-left of the home screen (§4.13).
 - Export/import (§7).
 
@@ -302,7 +306,7 @@ A **routine** is a named list of exercises in a set order, e.g. "Push Day".
 
 ---
 
-### 4.12 Progress tab
+### 4.12 Pics tab (progress photos)
 
 Shown when **Progress photos** is on in Settings > Data. It lists progress photos newest first in a two-column grid; each card shows the photo (3:4), its title (or date when untitled), and the date, weight and muscle group. Tap a photo to open it; long-press to delete it.
 

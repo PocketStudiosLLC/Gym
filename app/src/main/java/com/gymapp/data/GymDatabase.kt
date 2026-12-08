@@ -145,8 +145,8 @@ interface GymDao {
     @Query("SELECT * FROM superset_member")
     suspend fun allMembers(): List<SupersetMember>
 
-    @Query("SELECT * FROM superset_member WHERE entryId = :entryId")
-    suspend fun memberFor(entryId: Long): SupersetMember?
+    @Query("SELECT * FROM superset_member WHERE entryId = :entryId ORDER BY startSetIndex")
+    suspend fun membersFor(entryId: Long): List<SupersetMember>
 
     @Query("SELECT * FROM superset_member WHERE groupId = :groupId")
     suspend fun membersOf(groupId: Long): List<SupersetMember>
@@ -225,7 +225,7 @@ data class LastUsed(val exerciseId: Long, val lastDate: LocalDate)
         SavedItem::class,
         ProgressPhoto::class,
     ],
-    version = 8,
+    version = 10,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -237,8 +237,23 @@ abstract class GymDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): GymDatabase =
             Room.databaseBuilder(context, GymDatabase::class.java, "gym.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
                 .build()
+
+        /** v10 lets one exercise belong to several supersets (each over its own run of sets). */
+        val MIGRATION_9_10 = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("DROP INDEX IF EXISTS `index_superset_member_entryId`")
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_superset_member_entryId` ON `superset_member` (`entryId`)")
+            }
+        }
+
+        /** v9 lets a superset be ended at a set. */
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `superset_member` ADD COLUMN `endSetIndex` INTEGER")
+            }
+        }
 
         /** v8 adds progress photos. */
         val MIGRATION_7_8 = object : Migration(7, 8) {

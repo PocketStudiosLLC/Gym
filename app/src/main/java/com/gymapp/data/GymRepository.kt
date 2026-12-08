@@ -14,17 +14,29 @@ data class SupersetInfo(
     val colorIndex: Int,
     val startSetIndex: Int,
     val partnerNames: List<String>,
-)
+    /** Last set in the superset once it was ended, or null while it's still going. */
+    val endSetIndex: Int? = null,
+) {
+    fun covers(setIndex: Int) = setIndex >= startSetIndex && (endSetIndex == null || setIndex <= endSetIndex)
+}
 
 data class DayEntry(
     val entry: ExerciseEntry,
     val exercise: Exercise,
     val muscleGroups: List<MuscleGroup>,
     val sets: List<WorkoutSet>,
-    val superset: SupersetInfo?,
+    /**
+     * Every superset this exercise is in, earliest first. Each covers its own run of sets: once one
+     * is ended, later sets can start another (in a different color).
+     */
+    val supersets: List<SupersetInfo>,
 ) {
-    fun isInSuperset(set: WorkoutSet): Boolean =
-        superset != null && set.setIndex >= superset.startSetIndex
+    /** The latest superset (the one shown on the card header), or null when there are none. */
+    val superset: SupersetInfo? get() = supersets.lastOrNull()
+
+    fun supersetFor(setIndex: Int): SupersetInfo? = supersets.firstOrNull { it.covers(setIndex) }
+
+    fun isInSuperset(set: WorkoutSet): Boolean = supersetFor(set.setIndex) != null
 }
 
 /** One exercise in a routine; consecutive items with the same non-null [supersetGroup] form a superset. */
@@ -93,26 +105,25 @@ class GymRepository(
             val exById = b.exercises.associateBy { it.id }
             val mgByEx = b.muscleGroups.groupBy({ it.exerciseId }, { it.muscleGroup })
             val setsByEntry = b.sets.groupBy { it.entryId }
-            val memberByEntry = members.associateBy { it.entryId }
+            val membersByEntry = members.groupBy { it.entryId }
             val groupById = groups.associateBy { it.id }
             val entryById = b.entries.associateBy { it.id }
 
             b.entries.mapNotNull { entry ->
                 val ex = exById[entry.exerciseId] ?: return@mapNotNull null
-                val member = memberByEntry[entry.id]
-                val info = member?.let { m ->
-                    val group = groupById[m.groupId] ?: return@let null
+                val infos = membersByEntry[entry.id].orEmpty().mapNotNull { m ->
+                    val group = groupById[m.groupId] ?: return@mapNotNull null
                     val partners = members
                         .filter { it.groupId == m.groupId && it.entryId != entry.id }
                         .mapNotNull { p -> entryById[p.entryId]?.let { exById[it.exerciseId]?.name } }
-                    SupersetInfo(group.id, group.colorIndex, m.startSetIndex, partners)
-                }
+                    SupersetInfo(group.id, group.colorIndex, m.startSetIndex, partners, m.endSetIndex)
+                }.sortedBy { it.startSetIndex }
                 DayEntry(
                     entry = entry,
                     exercise = ex,
                     muscleGroups = sortGroups(mgByEx[ex.id].orEmpty()),
                     sets = setsByEntry[entry.id].orEmpty().sortedBy { it.setIndex },
-                    superset = info,
+                    supersets = infos,
                 )
             }
         }
@@ -296,14 +307,17 @@ class GymRepository(
             .forEach { (_, group) -> group.sortedByDescending { it.setIndex }.forEach { deleteSet(it) } }
     }
 
-    /** Moves an entry up (delta = -1) or down (delta = +1) in its day's list. */
-    suspend fun moveEntry(entryId: Long, delta: Int) = db.withTransaction {
+    /** Moves an entry to just before ([after] = false) or just after [targetId] in its day's list. */
+    suspend fun moveEntryTo(entryId: Long, targetId: Long, after: Boolean) = db.withTransaction {
+        if (entryId == targetId) return@withTransaction
         val entry = dao.entry(entryId) ?: return@withTransaction
         val list = dao.entries(entry.date).toMutableList()
         val from = list.indexOfFirst { it.id == entryId }
-        val to = from + delta
-        if (from < 0 || to !in list.indices) return@withTransaction
-        list.add(to, list.removeAt(from))
+        if (from < 0) return@withTransaction
+        val moving = list.removeAt(from)
+        val at = list.indexOfFirst { it.id == targetId }
+        if (at < 0) return@withTransaction
+        list.add(if (after) at + 1 else at, moving)
         dao.updateEntries(list.mapIndexed { i, e -> e.copy(position = i) })
     }
 
@@ -337,13 +351,17 @@ class GymRepository(
         val later = dao.sets(set.entryId).filter { it.setIndex > set.setIndex }
         if (later.isNotEmpty()) dao.updateSets(later.map { it.copy(setIndex = it.setIndex - 1) })
 
-        dao.memberFor(entry.id)?.let { m ->
+        // Later sets moved up one: shift each superset's range to match, and drop any left with no sets.
+        val remaining = dao.sets(entry.id)
+        for (m in dao.membersFor(entry.id)) {
             val newStart = if (set.setIndex < m.startSetIndex) m.startSetIndex - 1 else m.startSetIndex
-            val remaining = dao.sets(entry.id)
-            if (remaining.none { it.setIndex >= newStart }) {
-                dao.deleteMember(m)
-            } else if (newStart != m.startSetIndex) {
-                dao.updateMember(m.copy(startSetIndex = newStart))
+            val newEnd = m.endSetIndex?.let { if (set.setIndex <= it) it - 1 else it }
+            val empty = (newEnd != null && newEnd < newStart) ||
+                remaining.none { it.setIndex >= newStart && (newEnd == null || it.setIndex <= newEnd) }
+            when {
+                empty -> dao.deleteMember(m)
+                newStart != m.startSetIndex || newEnd != m.endSetIndex ->
+                    dao.updateMember(m.copy(startSetIndex = newStart, endSetIndex = newEnd))
             }
         }
         cleanupGroups(entry.date)
@@ -362,8 +380,10 @@ class GymRepository(
 
     /**
      * Links set [sourceSetIndex] of [sourceEntryId] with set [targetSetIndex] of [targetEntryId].
-     * Every set from those points on (including sets added later) belongs to the superset.
-     * Returns a snapshot for undo, or null if nothing changed.
+     * Every set from those points on (including sets added later) belongs to the superset, until it's
+     * ended. If either set is already in a superset, the other exercise joins that one; otherwise a
+     * new superset starts, in a color not used yet that day (so never the color of an earlier,
+     * ended superset of either exercise). Returns a snapshot for undo, or null if nothing changed.
      */
     suspend fun createSuperset(
         sourceEntryId: Long,
@@ -378,47 +398,86 @@ class GymRepository(
         val date = src.date
         val snapshot = snapshot(date)
 
-        val srcMember = dao.memberFor(src.id)
-        val tgtMember = dao.memberFor(tgt.id)
+        val srcMember = memberCovering(src.id, sourceSetIndex)
+        val tgtMember = memberCovering(tgt.id, targetSetIndex)
 
         when {
             srcMember != null && tgtMember != null && srcMember.groupId == tgtMember.groupId -> {
-                dao.updateMember(srcMember.copy(startSetIndex = sourceSetIndex))
-                dao.updateMember(tgtMember.copy(startSetIndex = targetSetIndex))
+                // Already together: re-link from these sets (and re-open it if it was ended).
+                link(srcMember.groupId, src.id, sourceSetIndex)
+                link(tgtMember.groupId, tgt.id, targetSetIndex)
             }
-            tgtMember != null -> {
-                // Join the target's group (moving out of any other group).
-                srcMember?.let { dao.deleteMember(it) }
-                dao.insertMember(SupersetMember(tgtMember.groupId, src.id, sourceSetIndex))
-                if (targetSetIndex < tgtMember.startSetIndex) {
-                    dao.updateMember(tgtMember.copy(startSetIndex = targetSetIndex))
-                }
-            }
-            srcMember != null -> {
-                dao.insertMember(SupersetMember(srcMember.groupId, tgt.id, targetSetIndex))
-                if (sourceSetIndex < srcMember.startSetIndex) {
-                    dao.updateMember(srcMember.copy(startSetIndex = sourceSetIndex))
-                }
-            }
+            tgtMember != null -> link(tgtMember.groupId, src.id, sourceSetIndex)
+            srcMember != null -> link(srcMember.groupId, tgt.id, targetSetIndex)
             else -> {
+                val avoid = (dao.membersFor(src.id) + dao.membersFor(tgt.id)).map { it.groupId }.toSet()
                 val groupId = dao.insertGroup(
                     SupersetGroup(
                         uuid = UUID.randomUUID().toString(),
                         date = date,
-                        colorIndex = nextColor(date),
+                        colorIndex = nextColor(date, avoidGroups = avoid),
                     ),
                 )
-                dao.insertMember(SupersetMember(groupId, src.id, sourceSetIndex))
-                dao.insertMember(SupersetMember(groupId, tgt.id, targetSetIndex))
+                link(groupId, src.id, sourceSetIndex)
+                link(groupId, tgt.id, targetSetIndex)
             }
         }
         cleanupGroups(date)
         snapshot
     }
 
+    /** The superset membership of [entryId] that covers set [setIndex], if any. */
+    private suspend fun memberCovering(entryId: Long, setIndex: Int): SupersetMember? =
+        dao.membersFor(entryId).firstOrNull {
+            setIndex >= it.startSetIndex && (it.endSetIndex == null || setIndex <= it.endSetIndex)
+        }
+
+    /**
+     * Puts [entryId] in group [groupId] from set [fromSet] on. Any other superset of that entry covering
+     * [fromSet] is ended just before it, and the new run stops just before the entry's next superset.
+     */
+    private suspend fun link(groupId: Long, entryId: Long, fromSet: Int) {
+        val mine = dao.membersFor(entryId)
+        for (m in mine) {
+            if (m.groupId == groupId) continue
+            val covers = fromSet >= m.startSetIndex && (m.endSetIndex == null || fromSet <= m.endSetIndex)
+            if (!covers) continue
+            if (fromSet - 1 < m.startSetIndex) dao.deleteMember(m) else dao.updateMember(m.copy(endSetIndex = fromSet - 1))
+        }
+        val existing = mine.firstOrNull { it.groupId == groupId }
+        val start = minOf(fromSet, existing?.startSetIndex ?: fromSet)
+        // Stop before a later superset of this entry, so runs never overlap.
+        val nextStart = dao.membersFor(entryId)
+            .filter { it.groupId != groupId && it.startSetIndex > start }
+            .minOfOrNull { it.startSetIndex }
+        val member = SupersetMember(groupId, entryId, start, nextStart?.let { it - 1 })
+        if (existing != null) dao.updateMember(member) else dao.insertMember(member)
+    }
+
+    /**
+     * Ends [entryId]'s superset at set [setIndex]: that set is its last set in the superset, and its sets
+     * after that are straight sets (or can start a new superset). The other exercises keep going, unless
+     * that leaves only one, which then ends at the same round (counted from where it joined).
+     * Returns a snapshot for undo, or null if nothing changed.
+     */
+    suspend fun endSuperset(entryId: Long, setIndex: Int): SupersetSnapshot? = db.withTransaction {
+        val entry = dao.entry(entryId) ?: return@withTransaction null
+        val member = memberCovering(entryId, setIndex) ?: return@withTransaction null
+        if (member.endSetIndex == setIndex) return@withTransaction null
+        val snapshot = snapshot(entry.date)
+        dao.updateMember(member.copy(endSetIndex = setIndex))
+        val stillGoing = dao.membersOf(member.groupId).filter { it.entryId != entryId && it.endSetIndex == null }
+        if (stillGoing.size == 1) {
+            val round = setIndex - member.startSetIndex
+            stillGoing.forEach { dao.updateMember(it.copy(endSetIndex = it.startSetIndex + round)) }
+        }
+        snapshot
+    }
+
+    /** Takes [entryId] out of its latest superset. */
     suspend fun removeFromSuperset(entryId: Long): SupersetSnapshot? = db.withTransaction {
         val entry = dao.entry(entryId) ?: return@withTransaction null
-        val member = dao.memberFor(entryId) ?: return@withTransaction null
+        val member = dao.membersFor(entryId).lastOrNull() ?: return@withTransaction null
         val snapshot = snapshot(entry.date)
         dao.deleteMember(member)
         cleanupGroups(entry.date)
@@ -436,10 +495,17 @@ class GymRepository(
     private suspend fun snapshot(date: LocalDate) =
         SupersetSnapshot(date, dao.groups(date), dao.members(date))
 
-    private suspend fun nextColor(date: LocalDate): Int {
+    /**
+     * A color not used by any superset on [date]; once all are taken, one at least not used by
+     * [avoidGroups] (the exercises' earlier supersets).
+     */
+    private suspend fun nextColor(date: LocalDate, avoidGroups: Set<Long> = emptySet()): Int {
         val groups = dao.groups(date)
         val used = groups.map { it.colorIndex }.toSet()
-        return (0 until SUPERSET_COLOR_COUNT).firstOrNull { it !in used } ?: (groups.size % SUPERSET_COLOR_COUNT)
+        val avoid = groups.filter { it.id in avoidGroups }.map { it.colorIndex }.toSet()
+        return (0 until SUPERSET_COLOR_COUNT).firstOrNull { it !in used }
+            ?: (0 until SUPERSET_COLOR_COUNT).map { (groups.size + it) % SUPERSET_COLOR_COUNT }.firstOrNull { it !in avoid }
+            ?: (groups.size % SUPERSET_COLOR_COUNT)
     }
 
     /** Deletes any group on [date] that has fewer than 2 members. */

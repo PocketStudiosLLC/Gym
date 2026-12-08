@@ -41,7 +41,8 @@ data class FinishedWorkout(val elapsedMs: Long, val firstEntryId: Long)
  * finished (the square button, or going idle), so there is no ongoing notification. The time
  * stays on screen either way. Adding an exercise or logging a set picks the clock up again,
  * except over [NEW_WORKOUT_GAP_MS] since the last activity, which starts a new workout. A new
- * day always starts a new one.
+ * day always starts a new one, and the earlier day's workouts are kept in
+ * [StopwatchController.history] so they still show on that day's page.
  */
 data class StopwatchState(
     val startedAt: Long,
@@ -86,9 +87,15 @@ class StopwatchController(private val context: Context, private val scope: Corou
     private val firstEntryKey = longPreferencesKey("first_entry")
     /** Earlier workouts as "elapsedMs:firstEntryId" pairs joined by ";". */
     private val earlierKey = stringPreferencesKey("earlier")
+    /** Earlier days' finished workouts, one day per line: "day|elapsedMs|firstEntryId|earlier". */
+    private val historyKey = stringPreferencesKey("history")
 
     private val _state = MutableStateFlow<StopwatchState?>(null)
     val state: StateFlow<StopwatchState?> = _state.asStateFlow()
+
+    private val _history = MutableStateFlow<Map<Long, StopwatchState>>(emptyMap())
+    /** Finished workouts of earlier days, by epoch day, shown (read-only) on those days' pages. */
+    val history: StateFlow<Map<Long, StopwatchState>> = _history.asStateFlow()
 
     private val mutex = Mutex()
 
@@ -110,6 +117,7 @@ class StopwatchController(private val context: Context, private val scope: Corou
     fun restore() {
         scope.launch {
             val p = context.timerStore.data.first()
+            _history.value = decodeHistory(p[historyKey].orEmpty())
             if (p[runningKey] != true) return@launch
             val started = p[startedKey] ?: System.currentTimeMillis()
             var s = StopwatchState(
@@ -120,15 +128,15 @@ class StopwatchController(private val context: Context, private val scope: Corou
                 day = p[dayKey] ?: LocalDate.now().toEpochDay(),
                 lastActivityAt = p[activityKey] ?: started,
                 firstEntryId = p[firstEntryKey] ?: 0,
-                earlier = p[earlierKey].orEmpty().split(';').mapNotNull { part ->
-                    val (ms, id) = part.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
-                    FinishedWorkout(ms.toLongOrNull() ?: return@mapNotNull null, id.toLongOrNull() ?: return@mapNotNull null)
-                },
+                earlier = decodeEarlier(p[earlierKey].orEmpty()),
             )
             if (s.running && System.currentTimeMillis() >= s.idleDeadline) s = s.frozenAt(s.idleDeadline, stop = true)
-            // A finished workout from an earlier day isn't shown any more.
-            val next = if (s.stopped && s.day != LocalDate.now().toEpochDay()) null else s
             mutex.withLock {
+                // A finished workout from an earlier day moves to that day's history.
+                val next = if (s.stopped && s.day != LocalDate.now().toEpochDay()) {
+                    archive(s, System.currentTimeMillis())
+                    null
+                } else s
                 _state.value = next
                 persist(next)
             }
@@ -159,6 +167,8 @@ class StopwatchController(private val context: Context, private val scope: Corou
         val now = System.currentTimeMillis()
         mutex.withLock {
             val cur = _state.value
+            // The previous day's workouts stay on that day's page.
+            if (cur != null && cur.day != today.toEpochDay()) archive(cur, now)
             val next = when {
                 cur == null || cur.day != today.toEpochDay() ->
                     StopwatchState(startedAt = now, accumulatedMs = 0, paused = false, day = today.toEpochDay(), lastActivityAt = now)
@@ -179,6 +189,36 @@ class StopwatchController(private val context: Context, private val scope: Corou
         }
         syncService()
     }
+
+    /** Saves [s] (an earlier day's workout) as finished in [history]. Call with [mutex] held. */
+    private suspend fun archive(s: StopwatchState, now: Long) {
+        val done = if (s.stopped) s else s.frozenAt(minOf(now, s.idleDeadline), stop = true)
+        _history.value = _history.value + (s.day to done)
+        context.timerStore.edit { it[historyKey] = encodeHistory(_history.value) }
+    }
+
+    private fun encodeEarlier(list: List<FinishedWorkout>) =
+        list.joinToString(";") { "${it.elapsedMs}:${it.firstEntryId}" }
+
+    private fun decodeEarlier(s: String) = s.split(';').mapNotNull { part ->
+        val (ms, id) = part.split(':').takeIf { it.size == 2 } ?: return@mapNotNull null
+        FinishedWorkout(ms.toLongOrNull() ?: return@mapNotNull null, id.toLongOrNull() ?: return@mapNotNull null)
+    }
+
+    private fun encodeHistory(h: Map<Long, StopwatchState>) =
+        h.values.sortedBy { it.day }.joinToString("\n") {
+            "${it.day}|${it.accumulatedMs}|${it.firstEntryId}|${encodeEarlier(it.earlier)}"
+        }
+
+    private fun decodeHistory(s: String): Map<Long, StopwatchState> = s.lines().mapNotNull { line ->
+        val f = line.split('|').takeIf { it.size == 4 } ?: return@mapNotNull null
+        val day = f[0].toLongOrNull() ?: return@mapNotNull null
+        day to StopwatchState(
+            startedAt = 0, accumulatedMs = f[1].toLongOrNull() ?: return@mapNotNull null,
+            paused = true, stopped = true, day = day, lastActivityAt = 0,
+            firstEntryId = f[2].toLongOrNull() ?: 0, earlier = decodeEarlier(f[3]),
+        )
+    }.toMap()
 
     private fun update(transform: (StopwatchState?) -> StopwatchState?) {
         scope.launch {
@@ -208,7 +248,7 @@ class StopwatchController(private val context: Context, private val scope: Corou
                 p[dayKey] = s.day
                 p[activityKey] = s.lastActivityAt
                 p[firstEntryKey] = s.firstEntryId
-                p[earlierKey] = s.earlier.joinToString(";") { "${it.elapsedMs}:${it.firstEntryId}" }
+                p[earlierKey] = encodeEarlier(s.earlier)
             }
         }
     }

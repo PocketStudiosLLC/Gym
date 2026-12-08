@@ -119,7 +119,8 @@ data class SupersetGroup(
 @Entity(
     tableName = "superset_member",
     primaryKeys = ["groupId", "entryId"],
-    indices = [Index(value = ["entryId"], unique = true)],
+    // Not unique: once a superset is ended, the exercise's later sets can start another one.
+    indices = [Index(value = ["entryId"])],
     foreignKeys = [
         ForeignKey(
             entity = SupersetGroup::class,
@@ -140,6 +141,8 @@ data class SupersetMember(
     val entryId: Long,
     /** The set index at which this entry joined the superset; it covers every set from here on. */
     val startSetIndex: Int,
+    /** The last set index in the superset, once it was ended; null = still going (sets added later join it). */
+    val endSetIndex: Int? = null,
 )
 
 /** A set that matches an exercise's heaviest weight, oldest first. */
