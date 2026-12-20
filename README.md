@@ -1,6 +1,6 @@
 # Gym App
 
-Android workout logger. See [spec.md](spec.md) for the full product spec.
+Workout logger for Android and iOS, written once in Kotlin with Compose Multiplatform. See [spec.md](spec.md) for the full product spec.
 
 ## Build & run
 
@@ -11,10 +11,27 @@ Requires JDK 17 (pinned in `mise.toml`) and the Android SDK (`local.properties` 
 ./gradlew installDebug                       # install on a connected phone/emulator
 ```
 
+### iOS
+
+iOS builds need a Mac, so they run on GitHub Actions: every push to the `ios` branch (or a manual
+run of the **iOS build** workflow) produces an unsigned `GymApp.ipa` artifact. Sideload it with
+Sideloadly or AltStore, which re-sign it with your Apple ID (free accounts: re-sign every 7 days).
+
+On a Mac: `cd iosApp && xcodegen generate`, then open `GymApp.xcodeproj` and run.
+
+Android-only: the home-screen widget and the stopwatch notification.
+
 ## Code map
+
+Shared code lives in `shared/src/commonMain/kotlin/com/gymapp/`; the paths below are relative to it.
+Platform pieces (database opening, photo import, pickers, file dialogs) are in
+`shared/src/androidMain` and `shared/src/iosMain` behind `platform/Platform.kt`. The Android app
+shell (activity, widget, stopwatch service) is in `app/`; the iOS shell is `iosApp/`.
 
 | Path | What |
 |---|---|
+| `App.kt` | Navigation between screens (used by both apps) |
+| `platform/` | Dates, number formatting, zip, colors, and the platform `expect`s |
 | `data/` | Room entities + DAO (`GymDatabase.kt`), `GymRepository` (day view, sets, superset rules + undo), DataStore settings, photo storage |
 | `timer/` | Workout stopwatch: `StopwatchController` (state, persisted across process death, auto-start on first set of today) and `StopwatchService` (foreground notification) |
 | `backup/` | `.zip` export / import (Replace or Merge) |

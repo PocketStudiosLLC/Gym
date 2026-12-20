@@ -1,0 +1,63 @@
+# XcodeGen spec for the iOS app. Generate the Xcode project with:  cd iosApp && xcodegen generate
+name: GymApp
+options:
+  bundleIdPrefix: com.gymapp
+  deploymentTarget:
+    iOS: "16.0"
+settings:
+  base:
+    MARKETING_VERSION: "0.1.8"
+    CURRENT_PROJECT_VERSION: "9"
+targets:
+  GymApp:
+    type: application
+    platform: iOS
+    sources:
+      - iosApp
+    info:
+      path: iosApp/Info.plist
+      properties:
+        CFBundleDisplayName: Gym App
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        LSRequiresIPhoneOS: true
+        ITSAppUsesNonExemptEncryption: false
+        UILaunchScreen:
+          UIColorName: ""
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        UIRequiresFullScreen: true
+        # Compose Multiplatform checks for this; it lets ProMotion screens run at 120 Hz.
+        CADisableMinimumFrameDurationOnPhone: true
+        NSCameraUsageDescription: Take photos of exercises, meals, progress and your door code.
+        NSPhotoLibraryUsageDescription: Choose photos for exercises, meals, progress and your door code.
+    settings:
+      base:
+        PRODUCT_NAME: GymApp
+        PRODUCT_BUNDLE_IDENTIFIER: com.gymapp.ios
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        SWIFT_VERSION: "5.0"
+        ENABLE_USER_SCRIPT_SANDBOXING: NO
+        FRAMEWORK_SEARCH_PATHS:
+          - "$(SRCROOT)/../shared/build/xcode-frameworks/$(CONFIGURATION)/$(SDK_NAME)"
+        OTHER_LDFLAGS:
+          - "$(inherited)"
+          - "-framework"
+          - "Shared"
+    preBuildScripts:
+      - name: Build Kotlin framework
+        basedOnDependencyAnalysis: false
+        script: |
+          cd "$SRCROOT/.."
+          ./gradlew :shared:embedAndSignAppleFrameworkForXcode
+schemes:
+  GymApp:
+    build:
+      targets:
+        GymApp: all
+    run:
+      config: Debug
+    archive:
+      config: Release
