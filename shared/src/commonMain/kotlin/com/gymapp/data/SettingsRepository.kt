@@ -84,7 +84,7 @@ data class AppSettings(
     val color: Int = DEFAULT_ACCENT,
     /** Show the phone's wallpaper behind the app. */
     val wallpaper: Boolean = false,
-    /** iOS: the picture shown behind the app in Transparent mode (iOS apps can't see the wallpaper). */
+    /** The user's own picture, shown behind the app in Transparent mode instead of the phone's wallpaper. */
     val wallpaperImage: String? = null,
     /** Show the Food tab (meals, water, weigh-ins). */
     val foodEnabled: Boolean = true,

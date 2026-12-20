@@ -35,8 +35,9 @@ import kotlinx.datetime.LocalDate
 fun App(app: AppContainer, extras: @Composable () -> Unit = {}) {
     CompositionLocalProvider(LocalAppContainer provides app) {
         val settings by app.settings.settings.collectAsState(app.startupSettings)
-        // iOS shows a picked picture in Transparent mode; without one it stays solid.
-        val backdrop = remember(settings.wallpaperImage) { settings.wallpaperImage?.takeIf { wallpaperNeedsImage && fileExists(it) } }
+        // Transparent shows the user's own picture if they've uploaded one, else the phone's
+        // wallpaper; iOS can't show the wallpaper, so there it stays solid without a picture.
+        val backdrop = remember(settings.wallpaperImage) { settings.wallpaperImage?.takeIf { fileExists(it) } }
         val glass = settings.wallpaper && (!wallpaperNeedsImage || backdrop != null)
         GymTheme(settings.mode, settings.color, wallpaper = glass, backdrop = backdrop) {
             extras()

@@ -6,8 +6,8 @@ options:
     iOS: "16.0"
 settings:
   base:
-    MARKETING_VERSION: "0.1.8"
-    CURRENT_PROJECT_VERSION: "9"
+    MARKETING_VERSION: "0.1.9"
+    CURRENT_PROJECT_VERSION: "10"
 targets:
   GymApp:
     type: application

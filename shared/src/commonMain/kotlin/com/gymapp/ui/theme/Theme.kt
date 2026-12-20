@@ -126,7 +126,7 @@ fun GymTheme(
     mode: ThemeMode,
     color: Int,
     wallpaper: Boolean = false,
-    /** iOS: a picture drawn behind the app in wallpaper mode, standing in for the phone's wallpaper. */
+    /** The user's picture, drawn behind the app in wallpaper mode (over the phone's wallpaper). */
     backdrop: String? = null,
     content: @Composable () -> Unit,
 ) {

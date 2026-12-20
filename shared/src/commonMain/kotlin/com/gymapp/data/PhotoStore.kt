@@ -34,7 +34,7 @@ abstract class PhotoStore(
 
     suspend fun importDoorCode(image: PickedImage): String? = importFullPhoto(image, doorCodeDir)
 
-    /** The background picture for Transparent mode on iOS (which can't show the phone's wallpaper). */
+    /** The user's background picture for Transparent mode. */
     val wallpaperDir: Path = this.photoDir.parent!!.resolve("wallpaper").also { fileSystem.createDirectories(it) }
 
     suspend fun importWallpaper(image: PickedImage): String? = importFullPhoto(image, wallpaperDir, WALLPAPER_SIZE)

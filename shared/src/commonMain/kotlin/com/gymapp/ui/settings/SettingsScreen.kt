@@ -1,5 +1,7 @@
 package com.gymapp.ui.settings
 
+import androidx.compose.ui.draw.clip
+import androidx.compose.material.icons.filled.Image
 import com.gymapp.platform.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -177,10 +179,10 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                         ) { Text(label) }
                     }
                 }
-                // Background: the solid one for the mode above, or the phone's wallpaper behind the app.
+                // Background: the solid one for the mode above, or Transparent: the user's own picture
+                // behind the app if they've uploaded one, otherwise the phone's wallpaper.
                 val solid = if (settings.mode == ThemeMode.DARK) "Dark background" else "Light background"
-                // iOS apps can't see the phone's wallpaper, so Transparent there shows a picture
-                // picked from Photos (such as the wallpaper saved to Photos).
+                // iOS apps can't see the phone's wallpaper, so Transparent there needs a picture.
                 val backgroundPicker = rememberImagePicker { image ->
                     scope.launch {
                         val path = app.photos.importWallpaper(image) ?: return@launch
@@ -207,15 +209,25 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                         ) { Text(label) }
                     }
                 }
-                if (wallpaperNeedsImage && settings.wallpaper && hasBackground) {
-                    TextButton(onClick = { backgroundPicker.pickFromGallery() }) { Text("Change background picture") }
-                }
                 Text("Theme color", style = MaterialTheme.typography.titleSmall)
                 // The picked color shows at once while dragging the wheel. Saving restarts on each
                 // change, so only the latest color is written and the app re-themes as it catches up.
                 var picked by remember { mutableStateOf<Color?>(null) }
                 LaunchedEffect(picked) { picked?.let { app.settings.setColor(it.toArgb()) } }
                 ThemeColorPicker(picked ?: Color(settings.color), onColorChange = { picked = it })
+                BackgroundPicture(
+                    path = settings.wallpaperImage?.takeIf { hasBackground },
+                    onUpload = { backgroundPicker.pickFromGallery() },
+                    onRemove = {
+                        scope.launch {
+                            val old = app.settings.current().wallpaperImage
+                            app.settings.setWallpaperImage(null)
+                            app.photos.deleteWallpaper(old)
+                            // Android falls back to the phone's wallpaper; iOS has nothing to show.
+                            if (wallpaperNeedsImage) app.settings.setWallpaper(false)
+                        }
+                    },
+                )
             }
         }
         SettingsTab.DATA -> Column(
@@ -404,6 +416,44 @@ private fun ToggleRow(
         colors = ListItemDefaults.colors(containerColor = Color.Transparent),
         modifier = modifier.then(rowClick),
     )
+}
+
+/** Bottom of the Colors tab: the user's own picture behind the app (shown in Transparent mode). */
+@Composable
+private fun BackgroundPicture(path: String?, onUpload: () -> Unit, onRemove: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Background picture", style = MaterialTheme.typography.titleSmall)
+        Text(
+            if (path == null) {
+                "Upload your own picture to show behind the app. It turns on Transparent."
+            } else {
+                "Shown behind the app while Transparent is on."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        androidx.compose.foundation.layout.Row(
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            if (path != null) {
+                coil3.compose.AsyncImage(
+                    model = photoModel(path),
+                    contentDescription = "Background picture",
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier
+                        .size(width = 48.dp, height = 96.dp)
+                        .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp)),
+                )
+            }
+            androidx.compose.material3.OutlinedButton(onClick = onUpload) {
+                Icon(Icons.Default.Image, contentDescription = null)
+                androidx.compose.foundation.layout.Spacer(Modifier.width(8.dp))
+                Text(if (path == null) "Upload picture" else "Change")
+            }
+            if (path != null) TextButton(onClick = onRemove) { Text("Remove") }
+        }
+    }
 }
 
 private enum class SettingsTab(val label: String) { ROUTINES("Routines"), DATA("Data"), COLORS("Colors") }

@@ -246,7 +246,8 @@ Settings has three tabs, left to right: **Routines** (build and manage routines,
 
 **Appearance**
 - **Mode:** Dark (default) or Light.
-- **Background**, right under Mode: **Dark background** (or **Light background** in Light mode), the default, or **Transparent**, which shows the phone's wallpaper behind the app.
+- **Background**, right under Mode: **Dark background** (or **Light background** in Light mode), the default, or **Transparent**, which shows the phone's wallpaper behind the app — or the uploaded background picture, if there is one. iOS apps can't see the wallpaper, so on iPhone Transparent needs a picture (choosing it without one opens Photos).
+- **Background picture**, at the bottom of the Colors tab: **Upload picture** picks one from the photo library, saves it (longer side at most 2600 px) and turns Transparent on. Once set it shows a thumbnail with **Change** and **Remove**. Removing it goes back to the phone's wallpaper on Android, or the solid background on iPhone. The picture isn't included in backups.
 - **Theme color:** the same picker and colors as Dimsplay, so the apps match. Four swatches: **Default** (purple `#A78BFA`), **Red** (`#F87171`), **Green** (`#4ADE80`) and **Blue** (`#60A5FA`); the selected one gets a ring in its own color. Below them, **Custom color**: a hue/saturation wheel (hue clockwise from red at 3 o'clock, white at the center, full brightness) and a `#RRGGBB` hex field for any color, including darker ones. Changes apply immediately and work in both modes: dark mode uses the color as picked (lifted if too dark to read), light mode a darker shade of it. Colors saved by older versions (the 8 presets) carry over.
 
 **Data** (see §7)
