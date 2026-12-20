@@ -38,6 +38,42 @@ data class DayEntry(
     fun isInSuperset(set: WorkoutSet): Boolean = supersetFor(set.setIndex) != null
 }
 
+/**
+ * A day's plan, with the name of its routine (null when it has none). On a repeated day [plan] is a
+ * copy dated that day, and [source] is the row it repeats from.
+ */
+data class PlannedDay(val plan: ScheduledWorkout, val routineName: String?, val source: ScheduledWorkout = plan) {
+    /** Shown because an earlier plan repeats onto this day. */
+    val isRepeat get() = source.date != plan.date
+    /** Repeats (or is a repeat): every this many days. */
+    val repeatDays get() = source.repeatDays
+}
+
+/**
+ * Which row plans each day of [from]..[to]: the day's own row (nothing, when it's skipped), or else
+ * the repeat that lands on it which was set most recently (setting a repeat re-inserts its row, so
+ * that's the highest id).
+ */
+fun resolvePlans(rows: List<ScheduledWorkout>, from: LocalDate, to: LocalDate): Map<LocalDate, ScheduledWorkout> {
+    val own = rows.associateBy { it.date }
+    val repeats = rows.filter { it.repeatDays != null && it.repeatDays > 0 && !it.skipped }.sortedByDescending { it.id }
+    val out = LinkedHashMap<LocalDate, ScheduledWorkout>()
+    var d = from
+    while (d <= to) {
+        val row = own[d]
+        if (row != null) {
+            if (!row.skipped) out[d] = row
+        } else {
+            repeats.firstOrNull { r ->
+                r.date < d && (r.repeatUntil == null || d <= r.repeatUntil) &&
+                    (d.toEpochDays() - r.date.toEpochDays()) % r.repeatDays!! == 0L
+            }?.let { out[d] = it }
+        }
+        d = d.plusDays(1)
+    }
+    return out
+}
+
 /** One exercise in a routine; consecutive items with the same non-null [supersetGroup] form a superset. */
 data class RoutineItem(val exercise: Exercise, val supersetGroup: Int?)
 
@@ -209,9 +245,8 @@ class GymRepository(
      * Adds every exercise of the routine to [date], in the routine's order, and links the
      * routine's supersets (from the first set on). Returns the new entry ids.
      */
-    suspend fun startRoutine(date: LocalDate, routineId: Long): List<Long> = db.transaction {
+    suspend fun startRoutine(date: LocalDate, routineId: Long, run: String = randomUuid()): List<Long> = db.transaction {
         val rows = dao.routineExercises(routineId)
-        val run = randomUuid()
         val name = dao.routine(routineId)?.name
         val groups = normalizeSupersets(rows.map { it.supersetGroup })
         var position = dao.maxPosition(date)
@@ -236,6 +271,133 @@ class GymRepository(
         }
         entryIds
     }.also { if (it.isNotEmpty()) onActivity(date, it.min()) }
+
+    // ------------------------------------------------------------ workout days
+
+    /** Plans from [from] to [to] (repeats filled in), each with its routine's name. */
+    fun observePlans(from: LocalDate, to: LocalDate): Flow<List<PlannedDay>> =
+        combine(dao.observeScheduled(from, to), dao.observeRoutines()) { rows, routines ->
+            val names = routines.associate { it.id to it.name }
+            resolvePlans(rows, from, to).map { (date, row) ->
+                PlannedDay(
+                    plan = if (row.date == date) row else row.copy(id = 0, date = date, startedRun = null),
+                    routineName = row.routineId?.let(names::get),
+                    source = row,
+                )
+            }
+        }
+
+    /** The plan for [date], or null. */
+    fun observePlan(date: LocalDate): Flow<PlannedDay?> = observePlans(date, date).map { it.firstOrNull() }
+
+    private suspend fun planOn(date: LocalDate): ScheduledWorkout? = resolvePlans(dao.scheduledIn(date, date), date, date)[date]
+
+    /**
+     * Saves the plan for [date]. On a repeated day it becomes that day's own plan. [repeatDays]: null
+     * for a one-off, 7 for weekly; null keeps an existing loop. With nothing in it, the day is cleared.
+     */
+    suspend fun savePlan(
+        date: LocalDate,
+        title: String,
+        description: String,
+        routineId: Long?,
+        repeatDays: Int?,
+    ) = db.transaction {
+        val t = title.trim()
+        val d = description.trim()
+        if (t.isEmpty() && d.isEmpty() && routineId == null) {
+            clearDay(date)
+            return@transaction
+        }
+        val existing = dao.scheduled(date)
+        val row = (existing ?: ScheduledWorkout(uuid = randomUuid(), date = date)).copy(
+            title = t, description = d, routineId = routineId, skipped = false,
+            startedRun = existing?.startedRun?.takeIf { routineId == existing.routineId },
+            repeatDays = repeatDays, repeatUntil = if (repeatDays == existing?.repeatDays) existing?.repeatUntil else null,
+        )
+        when {
+            existing == null -> dao.insertScheduled(row)
+            // Turning a repeat on (or changing it) makes it the newest, so it wins over older repeats.
+            repeatDays != null && repeatDays != existing.repeatDays -> {
+                dao.deleteScheduledById(existing.id)
+                dao.insertScheduled(row.copy(id = 0))
+            }
+            else -> dao.updateScheduled(row)
+        }
+    }
+
+    /**
+     * Takes [date] off the schedule. A repeat's later days stay: its own first day moves on by one
+     * cycle, and a later day is marked skipped.
+     */
+    private suspend fun clearDay(date: LocalDate) {
+        val own = dao.scheduled(date)
+        if (own != null && !own.skipped && own.repeatDays != null) {
+            dao.deleteScheduledById(own.id)
+            val next = date.plusDays(own.repeatDays.toLong())
+            if ((own.repeatUntil == null || next <= own.repeatUntil) && dao.scheduled(next) == null) {
+                dao.insertScheduled(own.copy(id = 0, uuid = randomUuid(), date = next, startedRun = null))
+            }
+        } else if (own != null) {
+            dao.deleteScheduledById(own.id)
+        }
+        // Still covered by an earlier repeat? Mark the day skipped.
+        if (planOn(date) != null) dao.insertScheduled(ScheduledWorkout(uuid = randomUuid(), date = date, skipped = true))
+    }
+
+    /** Removes [date]'s plan (just this day when it repeats). */
+    suspend fun deletePlan(date: LocalDate) = db.transaction { clearDay(date) }
+
+    /** Ends the repeat that [date]'s plan comes from: nothing from it shows on [date] or after. */
+    suspend fun stopRepeat(date: LocalDate) = db.transaction {
+        val plan = planOn(date) ?: return@transaction
+        val source = dao.scheduledIn(plan.date, plan.date).firstOrNull { it.id == plan.id } ?: return@transaction
+        if (source.repeatDays == null) return@transaction
+        if (source.date == date) dao.updateScheduled(source.copy(repeatDays = null, repeatUntil = null))
+        else dao.updateScheduled(source.copy(repeatUntil = date.minusDays(1)))
+        // Skips past the end are no longer needed.
+        dao.scheduledIn(date, date).filter { it.skipped && it.date == date }.forEach { dao.deleteScheduledById(it.id) }
+    }
+
+    /**
+     * Loops the plans from [from] to [to]: each one repeats every [cycleDays] days, so the stretch
+     * from the first plan plays again right after it, forever.
+     */
+    suspend fun loopPlans(from: LocalDate, to: LocalDate, cycleDays: Int) = db.transaction {
+        dao.scheduledIn(from, to)
+            .filter { it.date in from..to && !it.skipped }
+            .forEach {
+                // Re-inserted so the loop is the newest repeat and wins where it overlaps older ones.
+                dao.deleteScheduledById(it.id)
+                dao.insertScheduled(it.copy(id = 0, repeatDays = cycleDays, repeatUntil = null))
+            }
+    }
+
+    /** Adds the plan's routine to [date] and remembers that run, so its Start button goes away. */
+    suspend fun startPlannedRoutine(date: LocalDate): List<Long> {
+        val plan = planOn(date) ?: return emptyList()
+        val routineId = plan.routineId ?: return emptyList()
+        val run = randomUuid()
+        val ids = startRoutine(date, routineId, run)
+        db.transaction {
+            val own = dao.scheduled(date)
+            if (own != null) dao.updateScheduled(own.copy(startedRun = run))
+            // A repeated day gets its own row to remember the start.
+            else dao.insertScheduled(plan.copy(id = 0, uuid = randomUuid(), date = date, startedRun = run, repeatDays = null, repeatUntil = null))
+        }
+        return ids
+    }
+
+    /** Moves [from]'s plan to [to] as a one-off, replacing what's there; a repeat loses just [from]. */
+    suspend fun movePlan(from: LocalDate, to: LocalDate) = db.transaction {
+        if (from == to) return@transaction
+        val plan = planOn(from) ?: return@transaction
+        dao.scheduled(to)?.let { dao.deleteScheduledById(it.id) }
+        dao.insertScheduled(plan.copy(id = 0, uuid = randomUuid(), date = to, startedRun = null, repeatDays = null, repeatUntil = null))
+        clearDay(from)
+    }
+
+    suspend fun hasPlan(date: LocalDate) = planOn(date) != null
 
     suspend fun exercise(id: Long): Exercise? = dao.exercise(id)
     suspend fun muscleGroupsFor(id: Long): List<MuscleGroup> = sortGroups(dao.muscleGroupsFor(id).map { it.muscleGroup })

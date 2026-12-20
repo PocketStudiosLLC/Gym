@@ -91,7 +91,7 @@ import kotlinx.datetime.LocalDate
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: (Long) -> Unit) {
+fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: (Long) -> Unit, onSchedule: () -> Unit) {
     var tab by rememberSaveable { mutableStateOf(SettingsTab.COLORS) }
     val app = LocalAppContainer.current
     val settings by app.settings.settings.collectAsState(initial = AppSettings())
@@ -161,7 +161,7 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
             }
         }
         when (tab) {
-        SettingsTab.ROUTINES -> ManageRoutines(onNewRoutine = onNewRoutine, onEditRoutine = onEditRoutine)
+        SettingsTab.ROUTINES -> ManageRoutines(onNewRoutine = onNewRoutine, onEditRoutine = onEditRoutine, onSchedule = onSchedule)
         SettingsTab.COLORS -> Column(
             Modifier
                 .fillMaxSize()

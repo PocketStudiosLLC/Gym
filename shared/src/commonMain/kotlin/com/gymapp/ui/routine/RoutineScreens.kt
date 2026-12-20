@@ -25,6 +25,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -206,7 +208,12 @@ private fun RoutineCard(routine: RoutineWithExercises, onClick: () -> Unit, onEd
 
 /** Settings → Routines: build and manage routines. Tap a routine to edit it. */
 @Composable
-fun ManageRoutines(onNewRoutine: () -> Unit, onEditRoutine: (Long) -> Unit, modifier: Modifier = Modifier) {
+fun ManageRoutines(
+    onNewRoutine: () -> Unit,
+    onEditRoutine: (Long) -> Unit,
+    onSchedule: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val app = LocalAppContainer.current
     val routines by remember { app.repository.observeRoutines() }.collectAsState(initial = null)
     val scope = rememberCoroutineScope()
@@ -223,6 +230,13 @@ fun ManageRoutines(onNewRoutine: () -> Unit, onEditRoutine: (Long) -> Unit, modi
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        }
+        item {
+            FilledTonalButton(onClick = onSchedule, modifier = Modifier.fillMaxWidth()) {
+                Icon(Icons.Default.CalendarMonth, null)
+                Spacer(Modifier.width(8.dp))
+                Text("Set Workout Days")
+            }
         }
         item {
             OutlinedButton(onClick = onNewRoutine, modifier = Modifier.fillMaxWidth()) {

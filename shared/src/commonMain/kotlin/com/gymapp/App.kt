@@ -65,6 +65,7 @@ object Routes {
     const val NEW_ROUTINE = "routine/new"
     const val NEW_EXERCISE_FOR_ROUTINE = "routine/exercise/new"
     fun editRoutine(id: Long) = "routine/edit/$id"
+    const val SCHEDULE = "schedule"
 }
 
 @Composable
@@ -196,7 +197,11 @@ fun AppNavigation() {
                 onBack = { nav.popBackStack() },
                 onNewRoutine = { nav.navigate(Routes.NEW_ROUTINE) },
                 onEditRoutine = { nav.navigate(Routes.editRoutine(it)) },
+                onSchedule = { nav.navigate(Routes.SCHEDULE) },
             )
+        }
+        composable(Routes.SCHEDULE) {
+            com.gymapp.ui.routine.ScheduleScreen(onBack = { nav.popBackStack() })
         }
     }
 }

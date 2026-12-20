@@ -152,6 +152,10 @@ fun AnalyticsScreen(initialDate: LocalDate, onBack: () -> Unit) {
     val from = period?.first ?: LocalDate(1900, 1, 1)
     val to = period?.second ?: LocalDate(2999, 12, 31)
     val facts by remember(from, to) { app.repository.observeFacts(from, to) }.collectAsState(initial = null)
+    // A single day also needs the days before it, for each exercise's and muscle's history graph.
+    val dayHistory by remember(range, anchor) {
+        if (range == Range.DAY) app.repository.observeFacts(LocalDate(1900, 1, 1), anchor) else kotlinx.coroutines.flow.flowOf(null)
+    }.collectAsState(initial = null)
     val groupsOf by remember { app.repository.observeMuscleGroupMap() }.collectAsState(initial = emptyMap())
     val meals by app.food.meals.collectAsState(initial = null)
     val water by app.food.water.collectAsState(initial = null)
@@ -223,7 +227,9 @@ fun AnalyticsScreen(initialDate: LocalDate, onBack: () -> Unit) {
             }
 
             when (tab) {
-                Tab.WORKOUT -> facts?.let {
+                Tab.WORKOUT -> if (range == Range.DAY) {
+                    dayHistory?.let { WorkoutDayAnalytics(anchor, it, groupsOf) }
+                } else facts?.let {
                     WorkoutContent(computeStats(it, groupsOf), it, range, period, anchor, selectedGroup) { g ->
                         selectedGroup = if (selectedGroup == g) null else g
                     }
@@ -287,19 +293,7 @@ private fun WorkoutContent(
         }
 
         when (range) {
-            Range.DAY -> {
-                val byExercise = facts.groupBy { it.exerciseName }
-                    .map { (name, l) -> Triple(name, volumeOf(l), l.size) }
-                    .sortedByDescending { it.second }
-                val max = byExercise.maxOf { it.second }.takeIf { it > 0 } ?: 1.0
-                ChartCard("By exercise", subtitle = "Weight lifted (reps × weight)") {
-                    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        byExercise.forEach { (name, v, sets) ->
-                            LabeledBar(name, "${formatVolume(v)} lb · $sets set${if (sets == 1) "" else "s"}", fraction = (v / max).toFloat())
-                        }
-                    }
-                }
-            }
+            Range.DAY -> Unit // Shown by WorkoutDayAnalytics.
             Range.WEEK -> {
                 val days = dateRange(period!!.first, period.second)
                 ChartCard("Weight lifted per day") {

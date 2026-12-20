@@ -1,5 +1,12 @@
 package com.gymapp.ui.day
 
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Repeat
+import androidx.compose.ui.text.style.TextOverflow
 import com.gymapp.platform.*
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -56,6 +63,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import com.gymapp.timer.FinishedWorkout
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.automirrored.filled.EventNote
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
@@ -449,6 +457,12 @@ fun DayScreen(
                     selection = selection,
                     onStartDelete = { id -> fabOpen = false; selection = DeleteSelection(entries = setOf(id)) },
                     onSelection = { change -> selection = selection?.let(change) },
+                    onStartPlannedRoutine = {
+                        scope.launch {
+                            val ids = app.write { app.repository.startPlannedRoutine(date) }
+                            ids.firstOrNull()?.let(app::expand)
+                        }
+                    },
                 )
             }
             // Scrim behind the open FAB menu: tapping outside closes it.
@@ -595,8 +609,34 @@ private fun DayPage(
     selection: DeleteSelection?,
     onStartDelete: (entryId: Long) -> Unit,
     onSelection: ((DeleteSelection) -> DeleteSelection) -> Unit,
+    onStartPlannedRoutine: () -> Unit,
 ) {
     val app = LocalAppContainer.current
+    val plan by remember(date) { app.repository.observePlan(date) }.collectAsState(initial = null)
+    /** Whether the plan's drop-down is folded away. */
+    var planCollapsed by rememberSaveable(date) { mutableStateOf(false) }
+    /** Long-press menu on the plan, and the move-to date picker. */
+    var planMenu by remember(date) { mutableStateOf(false) }
+    var planMoving by remember(date) { mutableStateOf(false) }
+    var planConfirmDelete by remember(date) { mutableStateOf(false) }
+    var planMoveTarget by remember(date) { mutableStateOf<LocalDate?>(null) }
+    PlanDialogs(
+        date = date,
+        moving = planMoving,
+        confirmDelete = planConfirmDelete,
+        moveTarget = planMoveTarget,
+        onPicked = { to ->
+            planMoving = false
+            // Ask first if that day already has a plan; otherwise move straight away.
+            app.appScope.launch {
+                if (to != date && app.repository.hasPlan(to)) planMoveTarget = to
+                else app.write { app.repository.movePlan(date, to) }
+            }
+        },
+        onMove = { to -> planMoveTarget = null; app.appScope.launch { app.write { app.repository.movePlan(date, to) } } },
+        onDelete = { planConfirmDelete = false; app.appScope.launch { app.write { app.repository.deletePlan(date) } } },
+        onDismiss = { planMoving = false; planConfirmDelete = false; planMoveTarget = null },
+    )
     val liveStopwatch = activeStopwatch?.takeIf { it.day == date.toEpochDay() }
     val stopwatch = liveStopwatch ?: pastStopwatch
     val entries by produceState<List<DayEntry>?>(null, date) {
@@ -667,6 +707,7 @@ private fun DayPage(
         }
     }
     val rows: List<DayRow> = buildList {
+        plan?.let { add(DayRow.Plan(it)) }
         earlier.forEachIndexed { i, w ->
             add(DayRow.Earlier(i, w))
             if (i in openWorkouts) groups.getOrNull(i)?.forEach { add(DayRow.Entry(it, groups[i])) }
@@ -696,6 +737,42 @@ private fun DayPage(
         val dividers = groups.fold(emptyMap<Long, String>()) { acc, g -> acc + routineDividers(g) }
         items(rows, key = { it.key }) { row ->
             when (row) {
+                is DayRow.Plan -> {
+                    // Start shows until it's pressed; if that run's exercises are all removed, it comes back.
+                    val run = row.day.plan.startedRun
+                    val started = run != null && list.orEmpty().any { it.entry.routineRun == run }
+                    Box {
+                        PlanCard(
+                            day = row.day,
+                            collapsed = planCollapsed,
+                            onToggle = { planCollapsed = !planCollapsed },
+                            onLongPress = { planMenu = true },
+                            onStartRoutine = if (row.day.routineName != null && !started) onStartPlannedRoutine else null,
+                        )
+                        DropdownMenu(expanded = planMenu, onDismissRequest = { planMenu = false }) {
+                            DropdownMenuItem(
+                                text = { Text("Move to another day") },
+                                leadingIcon = { Icon(Icons.Default.DateRange, null) },
+                                onClick = { planMenu = false; planMoving = true },
+                            )
+                            if (row.day.repeatDays != null) {
+                                DropdownMenuItem(
+                                    text = { Text("Stop repeating from here") },
+                                    leadingIcon = { Icon(Icons.Default.Repeat, null) },
+                                    onClick = {
+                                        planMenu = false
+                                        app.appScope.launch { app.write { app.repository.stopRepeat(date) } }
+                                    },
+                                )
+                            }
+                            DropdownMenuItem(
+                                text = { Text(if (row.day.repeatDays != null) "Delete this day only" else "Delete plan", color = MaterialTheme.colorScheme.error) },
+                                leadingIcon = { Icon(Icons.Default.Delete, null, tint = MaterialTheme.colorScheme.error) },
+                                onClick = { planMenu = false; planConfirmDelete = true },
+                            )
+                        }
+                    }
+                }
                 is DayRow.Earlier -> FinishedWorkoutCard(
                     number = row.index + 1,
                     workout = row.workout,
@@ -768,6 +845,11 @@ private fun DayPage(
 private sealed interface DayRow {
     val key: Any
 
+    /** The day's plan from Set Workout Days: notes at the top, and the scheduled routine's Start button. */
+    data class Plan(val day: com.gymapp.data.PlannedDay) : DayRow {
+        override val key get() = "plan"
+    }
+
     /** A finished earlier workout's timer, which opens to show its exercises. */
     data class Earlier(val index: Int, val workout: FinishedWorkout) : DayRow {
         override val key get() = "workout-$index"
@@ -828,6 +910,131 @@ private fun RoutineDivider(name: String) {
             modifier = Modifier.padding(horizontal = 12.dp),
         )
         HorizontalDivider(Modifier.weight(1f), thickness = 2.dp, color = MaterialTheme.colorScheme.outline)
+    }
+}
+
+/**
+ * The plan for this day (Settings → Routines → Set Workout Days): its title and notes, which fold
+ * away with a tap, and a button to start the scheduled routine (null once it's been started).
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun PlanCard(
+    day: com.gymapp.data.PlannedDay,
+    collapsed: Boolean,
+    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
+    onStartRoutine: (() -> Unit)?,
+) {
+    val p = day.plan
+    val hasNotes = p.description.isNotEmpty()
+    val hasBody = hasNotes || onStartRoutine != null
+    val chevron by animateFloatAsState(if (collapsed) 0f else 180f, label = "planChevron")
+    Card(
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.fillMaxWidth()
+                .combinedClickable(onClick = { if (hasBody) onToggle() }, onLongClick = onLongPress, onLongClickLabel = "Move or delete")
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(Icons.AutoMirrored.Filled.EventNote, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        when (val every = day.repeatDays) {
+                            null -> "Planned"
+                            7 -> "Planned · every week"
+                            else -> "Planned · $every-day loop"
+                        },
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        p.title.ifEmpty { day.routineName ?: "Workout" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+                if (hasBody) {
+                    Icon(
+                        Icons.Default.ExpandMore,
+                        contentDescription = if (collapsed) "Show plan" else "Hide plan",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.rotate(chevron),
+                    )
+                }
+            }
+            AnimatedVisibility(visible = hasBody && !collapsed) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (hasNotes) {
+                        Surface(
+                            shape = MaterialTheme.shapes.small,
+                            color = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(p.description, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(12.dp))
+                        }
+                    }
+                    if (onStartRoutine != null) {
+                        androidx.compose.material3.Button(onClick = onStartRoutine, modifier = Modifier.fillMaxWidth()) {
+                            Icon(Icons.Default.PlayArrow, contentDescription = null)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Start routine: ${day.routineName}", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The plan's long-press actions: pick a day to move it to (confirming a replace), or confirm a delete. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlanDialogs(
+    date: LocalDate,
+    moving: Boolean,
+    confirmDelete: Boolean,
+    moveTarget: LocalDate?,
+    onPicked: (LocalDate) -> Unit,
+    onMove: (LocalDate) -> Unit,
+    onDelete: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (moving) {
+        val state = rememberDatePickerState(initialSelectedDateMillis = date.utcStartMillis())
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                TextButton(onClick = { state.selectedDateMillis?.let { onPicked(utcDateOfMillis(it)) } ?: onDismiss() }) { Text("Move") }
+            },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        ) { DatePicker(state, title = { Text("Move plan to", Modifier.padding(start = 24.dp, top = 16.dp)) }) }
+    }
+    moveTarget?.let { to ->
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Replace plan?") },
+            text = { Text("${formatDay(to)} already has a plan. Moving this one there replaces it.") },
+            confirmButton = { TextButton(onClick = { onMove(to) }) { Text("Replace") } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
+    }
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text("Delete plan?") },
+            text = { Text("Removes the plan for ${formatDay(date)}. If it repeats, other days keep it. Exercises already started stay.") },
+            confirmButton = { TextButton(onClick = onDelete) { Text("Delete", color = MaterialTheme.colorScheme.error) } },
+            dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        )
     }
 }
 

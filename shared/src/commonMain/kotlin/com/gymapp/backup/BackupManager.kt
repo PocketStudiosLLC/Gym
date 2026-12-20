@@ -19,6 +19,7 @@ import com.gymapp.data.SavedKind
 import com.gymapp.data.WaterLog
 import com.gymapp.data.Routine
 import com.gymapp.data.RoutineExercise
+import com.gymapp.data.ScheduledWorkout
 import com.gymapp.data.SettingsRepository
 import com.gymapp.data.SupersetGroup
 import com.gymapp.data.SupersetMember
@@ -58,6 +59,24 @@ data class BackupData(
     val saved: List<BSaved> = emptyList(),
     /** Progress photos, added in app 0.1.6. */
     val progress: List<BProgress> = emptyList(),
+    /** Workout-day plans, added in app 0.1.10. */
+    val plans: List<BPlan> = emptyList(),
+)
+
+@Serializable
+data class BPlan(
+    val uuid: String,
+    /** ISO date, e.g. 2026-12-22 */
+    val date: String,
+    val title: String = "",
+    val description: String = "",
+    val routineUuid: String? = null,
+    /** The routine run its Start button made, if pressed. */
+    val startedRun: String? = null,
+    val repeatDays: Int? = null,
+    /** ISO date */
+    val repeatUntil: String? = null,
+    val skipped: Boolean = false,
 )
 
 @Serializable
@@ -200,6 +219,7 @@ class BackupManager(
         val prefs = settings.current()
         val routines = dao.allRoutines()
         val routineRows = dao.allRoutineExercises().groupBy { it.routineId }
+        val routineUuid = routines.associate { it.id to it.uuid }
         val meals = foodDao.allMeals()
         val progress = progressDao.all().filter { fileExists(it.photoPath) }
 
@@ -273,6 +293,9 @@ class BackupManager(
             progress = progress.map {
                 BProgress(it.uuid, it.date.toString(), it.takenAt, it.title, it.muscleGroup?.name, it.description, it.weightLb)
             },
+            plans = dao.allScheduled().map {
+                BPlan(it.uuid, it.date.toString(), it.title, it.description, it.routineId?.let(routineUuid::get), it.startedRun, it.repeatDays, it.repeatUntil?.toString(), it.skipped)
+            },
         )
         val manifest = Manifest(
             appVersion = APP_VERSION,
@@ -325,6 +348,7 @@ class BackupManager(
         try {
             db.transaction {
                 if (mode == ImportMode.REPLACE) {
+                    dao.wipeScheduled()
                     dao.wipeRoutineExercises(); dao.wipeRoutines()
                     foodDao.wipeWeights(); foodDao.wipeMeals(); foodDao.wipeWater(); foodDao.wipeSaved()
                     progressDao.wipe()
@@ -449,6 +473,26 @@ class BackupManager(
                         br.exerciseUuids.mapIndexedNotNull { i, u -> exId[u]?.let { it to br.supersetGroups.getOrNull(i) } }
                             .let { kept -> kept.zip(normalizeSupersets(kept.map { it.second })) }
                             .mapIndexed { i, (pair, group) -> RoutineExercise(rid, i, pair.first, group) },
+                    )
+                }
+
+                // Workout-day plans. A day that already has a plan keeps it.
+                val routineIdByUuid = dao.allRoutines().associate { it.uuid to it.id }
+                val havePlans = dao.allScheduled()
+                val planUuids = havePlans.map { it.uuid }.toSet()
+                val planDates = havePlans.map { it.date }.toMutableSet()
+                for (bp in d.plans) {
+                    val date = runCatching { LocalDate.parse(bp.date) }.getOrNull() ?: continue
+                    if (bp.uuid in planUuids || !planDates.add(date)) continue
+                    dao.insertScheduled(
+                        ScheduledWorkout(
+                            uuid = bp.uuid, date = date, title = bp.title, description = bp.description,
+                            routineId = bp.routineUuid?.let(routineIdByUuid::get),
+                            startedRun = bp.startedRun,
+                            repeatDays = bp.repeatDays,
+                            repeatUntil = bp.repeatUntil?.let { runCatching { LocalDate.parse(it) }.getOrNull() },
+                            skipped = bp.skipped,
+                        ),
                     )
                 }
             }

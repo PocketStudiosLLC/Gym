@@ -1,5 +1,6 @@
 package com.gymapp.data
 
+import androidx.room.AutoMigration
 import androidx.room.ConstructedBy
 import androidx.room.Dao
 import androidx.room.Database
@@ -168,10 +169,12 @@ interface GymDao {
     // ---- Analytics ----
     @Query(
         "SELECT e.id AS entryId, x.id AS exerciseId, x.name AS exerciseName, e.date AS date, " +
-            "s.reps AS reps, s.weightLb AS weightLb " +
+            "s.reps AS reps, s.weightLb AS weightLb, s.setIndex AS setIndex, e.position AS position, " +
+            "s.completedAt AS completedAt " +
             "FROM workout_set s JOIN exercise_entry e ON s.entryId = e.id " +
             "JOIN exercise x ON e.exerciseId = x.id " +
-            "WHERE e.date BETWEEN :from AND :to",
+            "WHERE e.date BETWEEN :from AND :to " +
+            "ORDER BY e.date, e.position, e.id, s.setIndex",
     )
     fun observeFacts(from: LocalDate, to: LocalDate): Flow<List<SetFact>>
 
@@ -199,7 +202,29 @@ interface GymDao {
     @Query("DELETE FROM routine WHERE id = :id")
     suspend fun deleteRoutine(id: Long)
 
+    // ---- Workout days (plans) ----
+    /** Rows on [from]..[to], plus every repeat that started by [to] (it may reach into the range). */
+    @Query("SELECT * FROM scheduled_workout WHERE (date BETWEEN :from AND :to) OR (repeatDays IS NOT NULL AND date <= :to) ORDER BY date")
+    fun observeScheduled(from: LocalDate, to: LocalDate): Flow<List<ScheduledWorkout>>
+
+    @Query("SELECT * FROM scheduled_workout WHERE (date BETWEEN :from AND :to) OR (repeatDays IS NOT NULL AND date <= :to) ORDER BY date")
+    suspend fun scheduledIn(from: LocalDate, to: LocalDate): List<ScheduledWorkout>
+
+    @Query("DELETE FROM scheduled_workout WHERE id = :id")
+    suspend fun deleteScheduledById(id: Long)
+
+    @Query("SELECT * FROM scheduled_workout WHERE date = :date LIMIT 1")
+    suspend fun scheduled(date: LocalDate): ScheduledWorkout?
+
+    @Query("SELECT * FROM scheduled_workout") suspend fun allScheduled(): List<ScheduledWorkout>
+    @Insert suspend fun insertScheduled(s: ScheduledWorkout): Long
+    @Update suspend fun updateScheduled(s: ScheduledWorkout)
+
+    @Query("DELETE FROM scheduled_workout WHERE date = :date")
+    suspend fun deleteScheduled(date: LocalDate)
+
     // ---- Wipe (import → replace) ----
+    @Query("DELETE FROM scheduled_workout") suspend fun wipeScheduled()
     @Query("DELETE FROM superset_member") suspend fun wipeMembers()
     @Query("DELETE FROM superset_group") suspend fun wipeGroups()
     @Query("DELETE FROM workout_set") suspend fun wipeSets()
@@ -227,9 +252,12 @@ data class LastUsed(val exerciseId: Long, val lastDate: LocalDate)
         WaterLog::class,
         SavedItem::class,
         ProgressPhoto::class,
+        ScheduledWorkout::class,
     ],
-    version = 11,
+    version = 12,
     exportSchema = true,
+    // v12 adds workout-day plans (a new table). Auto, so it also runs on iOS, which has no manual migrations.
+    autoMigrations = [AutoMigration(from = 11, to = 12)],
 )
 @TypeConverters(Converters::class)
 @ConstructedBy(GymDatabaseConstructor::class)

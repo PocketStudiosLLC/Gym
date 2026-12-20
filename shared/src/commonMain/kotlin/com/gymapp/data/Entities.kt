@@ -156,6 +156,49 @@ data class SetFact(
     val date: LocalDate,
     val reps: Int,
     val weightLb: Double,
+    /** 1-based order within the exercise that day. */
+    val setIndex: Int = 0,
+    /** The exercise's place in that day's list. */
+    val position: Int = 0,
+    /** When the set was logged (epoch millis); 0 when unknown. */
+    val completedAt: Long = 0,
+)
+
+/**
+ * A plan for one calendar day, set from Settings → Routines → Set Workout Days: a title and
+ * notes shown at the top of that day, and/or a routine to start from there.
+ */
+@Entity(
+    tableName = "scheduled_workout",
+    indices = [Index(value = ["date"], unique = true), Index(value = ["uuid"], unique = true), Index("routineId")],
+    foreignKeys = [
+        ForeignKey(
+            entity = Routine::class,
+            parentColumns = ["id"],
+            childColumns = ["routineId"],
+            onDelete = ForeignKey.SET_NULL,
+        ),
+    ],
+)
+data class ScheduledWorkout(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val uuid: String,
+    val date: LocalDate,
+    val title: String = "",
+    val description: String = "",
+    /** The routine to start that day; null for a title/notes-only plan (or after the routine is deleted). */
+    val routineId: Long? = null,
+    /** The routine run (ExerciseEntry.routineRun) made by this plan's Start button; null until pressed. */
+    val startedRun: String? = null,
+    /**
+     * Repeats every this many days from [date] (7 = weekly on this day; a loop of N days uses N);
+     * null for a one-off. A plan saved on a later date takes that date's place.
+     */
+    val repeatDays: Int? = null,
+    /** The last day a repeat shows on; null for no end. */
+    val repeatUntil: LocalDate? = null,
+    /** Marks a day taken out of a repeat: nothing is planned on [date]. */
+    val skipped: Boolean = false,
 )
 
 /** A named, ordered list of exercises the user can start in one tap. */
