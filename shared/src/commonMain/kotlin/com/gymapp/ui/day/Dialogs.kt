@@ -1,5 +1,7 @@
 package com.gymapp.ui.day
 
+import com.gymapp.platform.numberKeyboard
+import com.gymapp.platform.numberImeOptions
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -73,7 +75,7 @@ fun SetDialog(
                         label = { Text("Weight (lb)") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+                        keyboardOptions = numberKeyboard(KeyboardType.Decimal, ImeAction.Next),
                         modifier = Modifier.weight(1f).focusRequester(focus).selectAllOnFocus { weight = it(weight) },
                     )
                     OutlinedTextField(
@@ -82,7 +84,7 @@ fun SetDialog(
                         label = { Text("Reps") },
                         singleLine = true,
                         textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = TextAlign.Center),
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                        keyboardOptions = numberKeyboard(KeyboardType.Number, ImeAction.Done),
                         keyboardActions = KeyboardActions(onDone = { if (valid) onSave(weightVal!!, repsVal!!) }),
                         modifier = Modifier.weight(1f).selectAllOnFocus { reps = it(reps) },
                     )

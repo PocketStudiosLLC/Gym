@@ -49,7 +49,7 @@ class AndroidPhotoStore(private val context: Context) : PhotoStore(
         }.getOrNull()
     }
 
-    override suspend fun importFullPhoto(image: PickedImage, dir: Path): String? = withContext(ioDispatcher) {
+    override suspend fun importFullPhoto(image: PickedImage, dir: Path, maxSide: Int): String? = withContext(ioDispatcher) {
         runCatching {
             val uri = Uri.parse(image.ref)
             val resolver = context.contentResolver
@@ -58,13 +58,13 @@ class AndroidPhotoStore(private val context: Context) : PhotoStore(
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@runCatching null
 
             var sample = 1
-            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= FULL_SIZE) sample *= 2
+            while (max(bounds.outWidth, bounds.outHeight) / (sample * 2) >= maxSide) sample *= 2
             val decoded = resolver.openInputStream(uri)?.use {
                 BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply { inSampleSize = sample })
             } ?: return@runCatching null
 
             val rotation = resolver.openInputStream(uri)?.use(::rotationOf) ?: 0f
-            val scale = min(1f, FULL_SIZE.toFloat() / max(decoded.width, decoded.height))
+            val scale = min(1f, maxSide.toFloat() / max(decoded.width, decoded.height))
             val m = Matrix().apply {
                 postScale(scale, scale)
                 postRotate(rotation)

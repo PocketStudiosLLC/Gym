@@ -73,6 +73,12 @@ expect fun FullBrightness()
 /** Inflates raw DEFLATE data (zip entries) to [size] bytes. */
 expect fun inflateRaw(data: ByteArray, size: Int): ByteArray
 
+/**
+ * True where the app can't show the phone's wallpaper behind itself (iOS), so Transparent mode
+ * shows a picture the user picks instead.
+ */
+expect val wallpaperNeedsImage: Boolean
+
 /** For blocking file and image work. */
 expect val ioDispatcher: kotlinx.coroutines.CoroutineDispatcher
 
@@ -81,3 +87,15 @@ fun photoModel(path: String): Any = okio.Path.Companion.run { path.toPath() }
 
 /** An image from ARGB pixels (unpremultiplied), row by row. */
 expect fun argbImage(pixels: IntArray, width: Int, height: Int): androidx.compose.ui.graphics.ImageBitmap
+
+/**
+ * iOS's number pads have no return key, so there'd be no way to close them; iOS gets the
+ * numbers-and-punctuation keyboard instead, which has one. Null (the plain pad) on Android.
+ */
+expect val numberImeOptions: androidx.compose.ui.text.input.PlatformImeOptions?
+
+/** Keyboard options for a number box: [type] is Number or Decimal. */
+fun numberKeyboard(
+    type: androidx.compose.ui.text.input.KeyboardType,
+    imeAction: androidx.compose.ui.text.input.ImeAction = androidx.compose.ui.text.input.ImeAction.Default,
+) = androidx.compose.foundation.text.KeyboardOptions(keyboardType = type, imeAction = imeAction, platformImeOptions = numberImeOptions)

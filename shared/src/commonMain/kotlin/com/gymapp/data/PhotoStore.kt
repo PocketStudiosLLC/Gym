@@ -26,13 +26,20 @@ abstract class PhotoStore(
     /** Fixes rotation, center-crops to a square of [SIZE] px and saves it. Returns the path, or null. */
     abstract suspend fun importPhoto(image: PickedImage): String?
 
-    /** Fixes rotation and scales the longer side to at most [FULL_SIZE] px, keeping the shape. */
-    abstract suspend fun importFullPhoto(image: PickedImage, dir: Path = photoDir): String?
+    /** Fixes rotation and scales the longer side to at most [maxSide] px, keeping the shape. */
+    abstract suspend fun importFullPhoto(image: PickedImage, dir: Path = photoDir, maxSide: Int = FULL_SIZE): String?
 
     /** Removes temporary camera captures. */
     abstract fun clearCameraCache()
 
     suspend fun importDoorCode(image: PickedImage): String? = importFullPhoto(image, doorCodeDir)
+
+    /** The background picture for Transparent mode on iOS (which can't show the phone's wallpaper). */
+    val wallpaperDir: Path = this.photoDir.parent!!.resolve("wallpaper").also { fileSystem.createDirectories(it) }
+
+    suspend fun importWallpaper(image: PickedImage): String? = importFullPhoto(image, wallpaperDir, WALLPAPER_SIZE)
+
+    fun deleteWallpaper(path: String?) = deleteIn(wallpaperDir, path)
 
     /** A fresh file name; unique so image caches never show a stale photo after it's replaced. */
     fun newPhotoPath(dir: Path = photoDir, prefix: String = "photo"): Path = dir / "${prefix}_${nowMillis()}_${counter++}.jpg"
@@ -71,5 +78,6 @@ abstract class PhotoStore(
     companion object {
         const val SIZE = 512
         const val FULL_SIZE = 1600
+        const val WALLPAPER_SIZE = 2600
     }
 }

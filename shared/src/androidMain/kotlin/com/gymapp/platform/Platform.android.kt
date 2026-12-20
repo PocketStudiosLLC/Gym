@@ -208,3 +208,7 @@ actual fun firstDayOfWeek(): kotlinx.datetime.DayOfWeek =
 actual fun argbImage(pixels: IntArray, width: Int, height: Int): androidx.compose.ui.graphics.ImageBitmap =
     android.graphics.Bitmap.createBitmap(pixels, width, height, android.graphics.Bitmap.Config.ARGB_8888)
         .asImageBitmap()
+
+actual val numberImeOptions: androidx.compose.ui.text.input.PlatformImeOptions? = null
+
+actual val wallpaperNeedsImage: Boolean = false

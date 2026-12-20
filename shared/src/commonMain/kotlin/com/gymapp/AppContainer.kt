@@ -64,6 +64,11 @@ class AppContainer(val platform: PlatformContext) {
                 dao.moveProgressPhoto(old, moved)
             }
         }
+        val wall = settings.current().wallpaperImage
+        if (wall != null && !fileExists(wall)) {
+            val moved = (photos.wallpaperDir / wall.substringAfterLast('/')).toString()
+            if (fileExists(moved)) settings.setWallpaperImage(moved)
+        }
         val door = settings.current().doorCodePath
         if (door != null && !fileExists(door)) {
             val moved = (photos.doorCodeDir / door.substringAfterLast('/')).toString()

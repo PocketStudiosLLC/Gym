@@ -170,7 +170,7 @@ private fun Field(
         onValueChange = { v -> if (v.length <= 7 && v.all { it.isDigit() || it == '.' || it == ',' }) onChange(v) },
         label = { Text(label) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = kb, imeAction = ime),
+        keyboardOptions = numberKeyboard(kb, ime),
         modifier = modifier,
     )
 }

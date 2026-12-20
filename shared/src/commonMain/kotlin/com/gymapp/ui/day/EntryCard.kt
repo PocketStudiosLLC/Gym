@@ -1,5 +1,7 @@
 package com.gymapp.ui.day
 
+import com.gymapp.platform.numberKeyboard
+import com.gymapp.platform.numberImeOptions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -354,7 +356,7 @@ private fun QuickAddSet(
             onValueChange = { v -> if (v.length <= 7 && v.all { it.isDigit() || it == '.' || it == ',' }) weight = v },
             label = { Text("lb") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
+            keyboardOptions = numberKeyboard(KeyboardType.Decimal, ImeAction.Next),
             modifier = Modifier.weight(1f).focusRequester(weightFocus),
         )
         OutlinedTextField(
@@ -362,7 +364,7 @@ private fun QuickAddSet(
             onValueChange = { v -> if (v.length <= 4 && v.all(Char::isDigit)) reps = v },
             label = { Text("Reps") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+            keyboardOptions = numberKeyboard(KeyboardType.Number, ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }),
             modifier = Modifier.weight(1f),
         )

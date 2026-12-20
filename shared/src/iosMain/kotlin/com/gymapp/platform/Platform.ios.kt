@@ -135,3 +135,11 @@ actual fun argbImage(pixels: IntArray, width: Int, height: Int): ImageBitmap {
     val info = ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.UNPREMUL)
     return Image.makeRaster(info, bytes, width * 4).toComposeImageBitmap()
 }
+
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class)
+actual val numberImeOptions: androidx.compose.ui.text.input.PlatformImeOptions? =
+    androidx.compose.ui.text.input.PlatformImeOptions {
+        keyboardType(platform.UIKit.UIKeyboardTypeNumbersAndPunctuation)
+    }
+
+actual val wallpaperNeedsImage: Boolean = true

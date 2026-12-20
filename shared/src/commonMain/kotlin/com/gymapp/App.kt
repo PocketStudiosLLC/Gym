@@ -11,7 +11,10 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import androidx.compose.runtime.remember
 import com.gymapp.platform.epochDay
+import com.gymapp.platform.fileExists
+import com.gymapp.platform.wallpaperNeedsImage
 import com.gymapp.platform.toEpochDay
 import com.gymapp.platform.urlEncode
 import com.gymapp.ui.analytics.AnalyticsScreen
@@ -32,7 +35,10 @@ import kotlinx.datetime.LocalDate
 fun App(app: AppContainer, extras: @Composable () -> Unit = {}) {
     CompositionLocalProvider(LocalAppContainer provides app) {
         val settings by app.settings.settings.collectAsState(app.startupSettings)
-        GymTheme(settings.mode, settings.color, wallpaper = settings.wallpaper) {
+        // iOS shows a picked picture in Transparent mode; without one it stays solid.
+        val backdrop = remember(settings.wallpaperImage) { settings.wallpaperImage?.takeIf { wallpaperNeedsImage && fileExists(it) } }
+        val glass = settings.wallpaper && (!wallpaperNeedsImage || backdrop != null)
+        GymTheme(settings.mode, settings.color, wallpaper = glass, backdrop = backdrop) {
             extras()
             AppNavigation()
         }

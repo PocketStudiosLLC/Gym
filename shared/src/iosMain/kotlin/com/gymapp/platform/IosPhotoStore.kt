@@ -39,12 +39,12 @@ class IosPhotoStore(root: String) : PhotoStore(
         }.getOrNull()
     }
 
-    override suspend fun importFullPhoto(image: PickedImage, dir: Path): String? = withContext(ioDispatcher) {
+    override suspend fun importFullPhoto(image: PickedImage, dir: Path, maxSide: Int): String? = withContext(ioDispatcher) {
         runCatching {
             val src = UIImage.imageWithContentsOfFile(image.ref) ?: return@runCatching null
             val (w, h) = src.size.useContents { width to height }
             if (w <= 0 || h <= 0) return@runCatching null
-            val scale = min(1.0, FULL_SIZE / max(w, h))
+            val scale = min(1.0, maxSide / max(w, h))
             val out = render(w * scale, h * scale) { src.drawInRect(CGRectMake(0.0, 0.0, w * scale, h * scale)) }
             val prefix = if (dir == doorCodeDir) "door_code" else "photo"
             save(out, 0.9, newPhotoPath(dir, prefix))

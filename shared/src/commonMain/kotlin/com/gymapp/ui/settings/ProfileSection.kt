@@ -44,7 +44,7 @@ private fun MacroGoalField(label: String, value: String, modifier: Modifier, onC
         onValueChange = onChange,
         label = { Text(label) },
         singleLine = true,
-        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        keyboardOptions = numberKeyboard(KeyboardType.Number),
         modifier = modifier,
     )
 }
@@ -91,7 +91,7 @@ private fun ProfileEditor(initial: Profile) {
             },
             label = { Text("Daily calorie goal (kcal)") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+            keyboardOptions = numberKeyboard(KeyboardType.Number),
             supportingText = { Text("Shown on the Food tab against what you've eaten") },
             modifier = Modifier.fillMaxWidth(),
         )
@@ -128,7 +128,7 @@ private fun ProfileEditor(initial: Profile) {
                 },
                 label = { Text("Height (ft)") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = numberKeyboard(KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
@@ -141,7 +141,7 @@ private fun ProfileEditor(initial: Profile) {
                 },
                 label = { Text("Height (in)") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                keyboardOptions = numberKeyboard(KeyboardType.Decimal),
                 modifier = Modifier.weight(1f),
             )
         }
@@ -155,7 +155,7 @@ private fun ProfileEditor(initial: Profile) {
             },
             label = { Text("Weight (lb)") },
             singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+            keyboardOptions = numberKeyboard(KeyboardType.Decimal),
             modifier = Modifier.fillMaxWidth(),
         )
         if (latestWeighIn != null && weight.num() != latestWeighIn) {
@@ -175,7 +175,7 @@ private fun ProfileEditor(initial: Profile) {
                 },
                 label = { Text("Age") },
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                keyboardOptions = numberKeyboard(KeyboardType.Number),
                 modifier = Modifier.weight(1f),
             )
             SingleChoiceSegmentedButtonRow(Modifier.weight(1.4f).padding(top = 8.dp)) {

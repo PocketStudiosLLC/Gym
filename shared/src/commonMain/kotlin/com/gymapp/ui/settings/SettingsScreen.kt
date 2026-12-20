@@ -179,14 +179,36 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
                 }
                 // Background: the solid one for the mode above, or the phone's wallpaper behind the app.
                 val solid = if (settings.mode == ThemeMode.DARK) "Dark background" else "Light background"
+                // iOS apps can't see the phone's wallpaper, so Transparent there shows a picture
+                // picked from Photos (such as the wallpaper saved to Photos).
+                val backgroundPicker = rememberImagePicker { image ->
+                    scope.launch {
+                        val path = app.photos.importWallpaper(image) ?: return@launch
+                        app.photos.clearCameraCache()
+                        val old = app.settings.current().wallpaperImage
+                        app.settings.setWallpaperImage(path)
+                        app.photos.deleteWallpaper(old)
+                        app.settings.setWallpaper(true)
+                    }
+                }
+                val hasBackground = fileExists(settings.wallpaperImage)
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
                     listOf(false to solid, true to "Transparent").forEachIndexed { i, (wallpaper, label) ->
                         SegmentedButton(
                             selected = settings.wallpaper == wallpaper,
-                            onClick = { scope.launch { app.settings.setWallpaper(wallpaper) } },
+                            onClick = {
+                                if (wallpaper && wallpaperNeedsImage && !hasBackground) {
+                                    backgroundPicker.pickFromGallery()
+                                } else {
+                                    scope.launch { app.settings.setWallpaper(wallpaper) }
+                                }
+                            },
                             shape = SegmentedButtonDefaults.itemShape(i, 2),
                         ) { Text(label) }
                     }
+                }
+                if (wallpaperNeedsImage && settings.wallpaper && hasBackground) {
+                    TextButton(onClick = { backgroundPicker.pickFromGallery() }) { Text("Change background picture") }
                 }
                 Text("Theme color", style = MaterialTheme.typography.titleSmall)
                 // The picked color shows at once while dragging the wheel. Saving restarts on each

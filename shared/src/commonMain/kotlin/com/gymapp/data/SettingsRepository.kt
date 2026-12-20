@@ -84,6 +84,8 @@ data class AppSettings(
     val color: Int = DEFAULT_ACCENT,
     /** Show the phone's wallpaper behind the app. */
     val wallpaper: Boolean = false,
+    /** iOS: the picture shown behind the app in Transparent mode (iOS apps can't see the wallpaper). */
+    val wallpaperImage: String? = null,
     /** Show the Food tab (meals, water, weigh-ins). */
     val foodEnabled: Boolean = true,
     /** Show the Progress tab (progress photos). */
@@ -105,6 +107,7 @@ class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
     private val progressBlurKey = booleanPreferencesKey("progress_blur")
     private val doorCodeEnabledKey = booleanPreferencesKey("door_code_enabled")
     private val doorCodePathKey = stringPreferencesKey("door_code_path")
+    private val wallpaperImageKey = stringPreferencesKey("wallpaper_image")
 
     val settings: Flow<AppSettings> = settingsStore.data.map { p ->
         AppSettings(
@@ -116,6 +119,7 @@ class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
             progressBlur = p[progressBlurKey] ?: true,
             doorCodeEnabled = p[doorCodeEnabledKey] ?: false,
             doorCodePath = p[doorCodePathKey],
+            wallpaperImage = p[wallpaperImageKey],
         )
     }
 
@@ -181,4 +185,5 @@ class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
     suspend fun setProgressBlur(on: Boolean) = settingsStore.edit { it[progressBlurKey] = on }
     suspend fun setDoorCodeEnabled(on: Boolean) = settingsStore.edit { it[doorCodeEnabledKey] = on }
     suspend fun setDoorCodePath(path: String?) = put(doorCodePathKey, path)
+    suspend fun setWallpaperImage(path: String?) = put(wallpaperImageKey, path)
 }

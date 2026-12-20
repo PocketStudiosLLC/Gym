@@ -122,11 +122,26 @@ private fun ColorScheme.glass(): ColorScheme = copy(
 )
 
 @Composable
-fun GymTheme(mode: ThemeMode, color: Int, wallpaper: Boolean = false, content: @Composable () -> Unit) {
+fun GymTheme(
+    mode: ThemeMode,
+    color: Int,
+    wallpaper: Boolean = false,
+    /** iOS: a picture drawn behind the app in wallpaper mode, standing in for the phone's wallpaper. */
+    backdrop: String? = null,
+    content: @Composable () -> Unit,
+) {
     val scheme = schemeFor(mode, color)
     // One tree for both modes, so toggling wallpaper doesn't reset navigation or other state below.
     MaterialTheme(colorScheme = if (wallpaper) scheme.glass() else scheme) {
         Box(Modifier.fillMaxSize()) {
+            if (wallpaper && backdrop != null) {
+                coil3.compose.AsyncImage(
+                    model = com.gymapp.platform.photoModel(backdrop),
+                    contentDescription = null,
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
             content()
         }
     }

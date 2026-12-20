@@ -238,6 +238,7 @@ private fun EntryDialog(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(
                             keyboardType = kb,
+                            platformImeOptions = if (kb == KeyboardType.Text) null else numberImeOptions,
                             capitalization = if (kb == KeyboardType.Text) KeyboardCapitalization.Words else KeyboardCapitalization.None,
                             // The keyboard's check moves to the next box; on the last one it closes the keyboard.
                             imeAction = if (i < fields.lastIndex) ImeAction.Next else ImeAction.Done,
