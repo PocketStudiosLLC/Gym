@@ -59,7 +59,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.BookmarkAdd
 import androidx.compose.material.icons.filled.AddCircle
 import androidx.compose.material.icons.filled.Insights
 import androidx.compose.material.icons.filled.Pause
@@ -276,7 +275,6 @@ fun DayScreen(
     when (foodDialog) {
         "weight" -> com.gymapp.ui.food.AddWeightDialog { foodDialog = null }
         "water" -> com.gymapp.ui.food.AddWaterDialog { foodDialog = null }
-        "save" -> com.gymapp.ui.food.SaveItemDialog { foodDialog = null }
     }
 
     // "Add new" from the home-screen widget: show the Food tab, then open the water dialog or Add Meal.
@@ -386,7 +384,6 @@ fun DayScreen(
                     )
                     HomeTab.FOOD -> listOf(
                         FabAction("Analytics", Icons.Default.Insights, close(onFoodAnalytics)),
-                        FabAction("Save", Icons.Default.BookmarkAdd, close { foodDialog = "save" }),
                         FabAction("Add Weight", Icons.Default.MonitorWeight, close { foodDialog = "weight" }),
                         FabAction("Add Meal", Icons.Default.Restaurant, close(onAddMeal)),
                         FabAction("Add Water", Icons.Default.WaterDrop, close { foodDialog = "water" }),

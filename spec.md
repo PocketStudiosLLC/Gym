@@ -159,7 +159,7 @@ Settings is not in the menu; it's the gear icon at the top right.
 | Start Routine | Opens Start Routine (§4.11) |
 | Start Exercise | Opens the Exercise Picker (§4.6) |
 
-**Food tab** (§4.10), top to bottom: Analytics, Save, Add Weight, Add Meal, Add Water.
+**Food tab** (§4.10), top to bottom: Analytics, Add Weight, Add Meal, Add Water.
 
 On an earlier day, **New Exercise**, **Start Exercise** and **Start Routine** first ask which day to add to: that day, or **Today** (which also jumps to today's page).
 
@@ -216,18 +216,19 @@ The Gym Timer is a **stopwatch** that times the workout. There's no countdown or
 
 ### 4.8 Analytics
 
-A screen of charts, with a **1 Day / 1 Week** toggle at the top.
+Tabs **Workout / Food & Water**, a range menu (**Day / Week / Month / Total**) at the top right, and arrows to step the range back and forward. It opens on the day shown on the Day screen.
 
-- **Range:**
-  - *1 Day* shows a single date.
-  - *1 Week* shows the last 7 days, ending on the selected date (not a Mon–Sun calendar week).
-  - Left and right arrows move the range back and forward. The screen opens on the day currently shown on the Day screen.
-- **Charts:**
-  1. **Sets per muscle group:** a bar chart with one bar per muscle group, showing the number of sets done in the range. A set counts toward **every** muscle group its exercise targets, so the bars can add up to more than the total set count. The total sets tile (below) counts each set once.
-  2. **Weight lifted:** total volume (Σ reps × weight, in lb). In *1 Day* mode it's split by muscle group, using the same counting rule as chart 1. In *1 Week* mode it's a bar per day, which can also be split by muscle group.
-  3. **Summary tiles:** total sets, total reps, total volume (lb), and the number of exercises.
-- **[ASSUMPTION]** Tapping a muscle group's bar shows the exercises behind it.
-- An empty range shows "No workouts logged in this range."
+All charts share one look (§4.14) and a chart type suited to each number. Tapping or dragging across a chart shows the exact value for that day, meal or week above it.
+
+- **Workout:**
+  - Tiles: weight lifted (Σ reps × weight, lb), sets, reps, exercises, and workouts (days trained; not on Day).
+  - *Day:* **By exercise**, a bar per exercise by weight lifted, with its set count.
+  - *Week:* **Weight lifted per day**, a column per day with an average line.
+  - *Month:* **Workout days**, a calendar where days are shaded by how much was lifted.
+  - *Total:* **Weight lifted per week**, a column per week (a line with a 4-week average past 26 weeks).
+  - **Muscle groups:** ranked bars, switchable between **Sets** and **Weight lifted**. A set counts toward **every** muscle group its exercise targets, so groups can add up to more than the total. Tapping a group lists its exercises under it.
+  - An empty range shows "No workouts logged in this range."
+- **Food & Water:** the same sections as Food Analytics' Food and Water tabs (§4.10), for the chosen range.
 
 ### 4.9 Settings
 
@@ -238,7 +239,7 @@ Settings has three tabs, left to right: **Routines** (build and manage routines,
 - Export/import (§7).
 
 **Profile** (Data tab, under Food section), saved as you type:
-- **Daily calorie goal** (kcal), shown on the Food page.
+- **Daily calorie goal** (kcal) and **protein, carbs and fat goals** (g), shown on the Food page and in analytics.
 - **Body:** height in ft and in, weight in lb (with a "Use latest weigh-in" shortcut when it differs from the last Add Weight entry), age, and Male/Female.
 - **Basal metabolic rate**, shown below once height, weight, age and sex are set, using Mifflin-St Jeor: 10·kg + 6.25·cm − 5·age, +5 for male or −161 for female.
 - The profile is included in backups and restored on Replace imports.
@@ -254,19 +255,26 @@ Settings has three tabs, left to right: **Routines** (build and manage routines,
 
 ### 4.10 Food tab
 
-The Food page shows today: a summary card (calories against the daily goal with a progress bar and "left"/"over", when a goal is set; then calories, water, latest weight, protein, carbs, fat, and creatine if any) and a list of everything logged, in time order. Long-press an entry to delete it. All items are logged to today.
+The Food page shows today: a summary card and a list of everything logged, in time order. Long-press an entry to delete it. All items are logged to today.
+
+The summary card, top to bottom:
+- Calories in large type with "/ goal kcal" and "N left" (red "N over" past the goal), over a thick progress bar.
+- A thin strip showing the share of calories from protein, carbs and fat (4 / 4 / 9 kcal per g), with a legend.
+- A row per macro: "128 / 160 g" with a bar toward its goal; past the goal the bar and text turn red with "· 6 over".
+- Tiles for **Water** (mL, drawn as 250 mL cups, plus creatine if any) and **Weight** (latest weigh-in, with the change over about a week, e.g. "▼ 1.2 lb this week").
+- With no goals set, the bars hide and the rows show plain totals.
 
 | Item | Records |
 |---|---|
 | Add Weight | Body weight in lb (dialog). |
-| Add Meal | Full screen: optional photo (camera or gallery), optional name, calories (required), protein, carbs and fat in g (blank = 0). |
+| Add Meal | Full screen: optional photo (camera or gallery), optional name, calories (required), protein, carbs and fat in g (blank = 0). **Saved Meals** fills the form from a saved food. A meal logged with a name is saved as a food automatically (or updates the saved food of that name). |
 | Add Water | Amount in mL (required), calories (optional, for drinks that have them; counts toward daily calories) and creatine in g (optional). |
 
-**Food Analytics** (+ → Analytics): back arrow, tabs **Weight / Food / Water**, and **1 Day / 1 Week / Total** on each.
-- **Weight:** tiles Latest, Change (first → last in range), Lowest; a line chart (1 Day: each weigh-in; otherwise one point per day, averaged).
-- **Food:** tiles for calories (1 Day: total; otherwise average per logged day) and meal count; calories chart (1 Day: a bar per meal; 1 Week: a bar per day; Total: a line per day); macro bars (totals or average per logged day).
-- **Water:** tiles Total and drinks (1 Day) or average per logged day; chart (1 Day: running total; 1 Week: a bar per day; Total: a line per day).
-- Averages use days that have entries, so unlogged days don't pull them down.
+**Food Analytics** (+ → Analytics): back arrow, tabs **Weight / Food / Water** (opens on Food), and **1 Day / 1 Week / Total** on each. Charts follow §4.14.
+- **Weight:** tiles Latest, Change and Per week (or weigh-in count under a week), and the range. *1 Day:* each weigh-in. Otherwise a line of daily averages, with a 7-day average trend line once there are enough weigh-ins over more than a week; for up to a month, **Day to day** bars show each change from the previous weigh-in day.
+- **Food:** the summary card (§4.10) for the day, or averaged per logged day. *1 Day:* **Calories through the day** (running total against the goal line) and **Meals** (a bar per meal split by macros, its length the share of the calorie goal). *Up to a month:* **Calories per day** (columns with a dashed goal line; days over it turn red) and **Macro mix by day** (stacked columns). *Longer:* daily dots with a 7-day average line.
+- **Water:** *1 Day:* total with cups, **Water through the day** (running total) and **Drinks**. *Up to a month:* **Water per day** (columns with an average line) and **Creatine** (a dot per day it was taken). *Longer:* daily dots with a 7-day average line.
+- Averages use days that have entries, so unlogged days don't pull them down. Food averages use days with any calories logged.
 
 **Saved items** (+ → Save): a named food (calories and macros) or drink (mL, optional calories and creatine) kept for one-tap logging. Data model v7 adds the `saved_item` table; saved items are included in backups.
 
@@ -326,6 +334,13 @@ For gyms you get into by scanning a barcode or QR code. With **Door code** on in
 
 The code is a photo (taken with the camera or picked from the gallery), kept in its shape and scaled to at most 1600 px, stored in its own folder (`files/door_code`). A new photo replaces the old one. The switch and the image are included in backups (`photos/door-code.jpg`); Replace restores them, Merge adds the image only when the phone has none.
 
+
+### 4.14 Chart style
+
+Charts follow the Food summary card: rounded cards, pill-shaped bars on a darker track, and rounded columns.
+- **Colors:** the theme color for single values and protein; carbs and fat take blue and amber, or other colors when the theme color is too close to either; water is sky blue; anything past a goal is red.
+- **Kinds:** columns for per-day or per-week totals (a dashed goal line, or a solid average line without a goal); stacked columns for macro mix; lines with a soft fill for trends (weight, long ranges, running totals through a day); ranked bars for exercises and muscle groups; a shaded calendar for workout days in a month.
+- Tapping or dragging a chart shows the exact value above it; tapping again clears it.
 ## 6. Data
 
 ### 6.1 Muscle Groups (default list)

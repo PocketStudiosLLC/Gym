@@ -25,7 +25,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -133,15 +132,16 @@ fun FoodPage(date: LocalDate, onEditMeal: (Long) -> Unit) {
         modifier = Modifier.fillMaxSize(),
     ) {
         item(key = "summary") {
-            Summary(
-                calories = dayMeals.sumOf { it.calories } + dayWater.sumOf { it.calories },
+            FoodSummaryCard(
+                calories = (dayMeals.sumOf { it.calories } + dayWater.sumOf { it.calories }).toDouble(),
                 protein = dayMeals.sumOf { it.proteinG },
                 carbs = dayMeals.sumOf { it.carbsG },
                 fat = dayMeals.sumOf { it.fatG },
+                profile = profile,
                 waterMl = dayWater.sumOf { it.ml },
-                weight = dayWeights.lastOrNull()?.weightLb ?: weights.lastOrNull()?.weightLb,
-                calorieGoal = profile.calorieGoal,
                 creatineG = dayWater.sumOf { it.creatineG },
+                weight = dayWeights.lastOrNull()?.weightLb ?: weights.lastOrNull { !it.date.isAfter(date) }?.weightLb,
+                weightChange = weekChange(weights, date),
             )
         }
         if (rows.isEmpty()) {
@@ -179,75 +179,6 @@ fun FoodPage(date: LocalDate, onEditMeal: (Long) -> Unit) {
 
 private fun mealDetail(m: Meal) =
     "${m.calories} kcal · P ${formatGrams(m.proteinG)}g · C ${formatGrams(m.carbsG)}g · F ${formatGrams(m.fatG)}g"
-
-@Composable
-private fun Summary(
-    calories: Int,
-    protein: Double,
-    carbs: Double,
-    fat: Double,
-    waterMl: Int,
-    weight: Double?,
-    calorieGoal: Int?,
-    creatineG: Double,
-) {
-    Card(colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            if (calorieGoal != null && calorieGoal > 0) {
-                val left = calorieGoal - calories
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Row(verticalAlignment = Alignment.Bottom) {
-                        Text("$calories", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.SemiBold)
-                        Text(" / $calorieGoal kcal", style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(bottom = 3.dp))
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            if (left >= 0) "$left left" else "${-left} over",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = if (left >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        )
-                    }
-                    LinearProgressIndicator(
-                        progress = { (calories.toFloat() / calorieGoal).coerceIn(0f, 1f) },
-                        color = if (left >= 0) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error,
-                        modifier = Modifier.fillMaxWidth(),
-                        drawStopIndicator = {},
-                    )
-                }
-            }
-            Row {
-                Stat("Calories", "$calories", "kcal", Modifier.weight(1f))
-                Stat("Water", "$waterMl", "mL", Modifier.weight(1f))
-                Stat("Weight", weight?.let(::formatWeight) ?: "–", if (weight != null) "lb" else "", Modifier.weight(1f))
-            }
-            Row {
-                Stat("Protein", formatGrams(protein), "g", Modifier.weight(1f))
-                Stat("Carbs", formatGrams(carbs), "g", Modifier.weight(1f))
-                Stat("Fat", formatGrams(fat), "g", Modifier.weight(1f))
-            }
-            if (creatineG > 0) {
-                Text(
-                    "Creatine today: ${formatGrams(creatineG)} g",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun Stat(label: String, value: String, unit: String, modifier: Modifier) {
-    Column(modifier) {
-        Text(label, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-            if (unit.isNotEmpty()) {
-                Spacer(Modifier.width(3.dp))
-                Text(unit, style = MaterialTheme.typography.labelMedium, modifier = Modifier.padding(bottom = 3.dp))
-            }
-        }
-    }
-}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable

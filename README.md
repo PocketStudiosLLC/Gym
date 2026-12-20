@@ -20,7 +20,9 @@ Requires JDK 17 (pinned in `mise.toml`) and the Android SDK (`local.properties` 
 | `backup/` | `.zip` export / import (Replace or Merge) |
 | `ui/day/` | Home screen: day pager (swipe left = previous day), entry cards, set dialogs, drag-to-superset (`SetDragState.kt`) |
 | `ui/exercise/` | Exercise picker and New/Edit Exercise |
-| `ui/analytics/` | 1 Day / 1 Week charts |
+| `ui/analytics/` | Workout and Food & Water analytics (Day / Week / Month / Total) |
+| `ui/food/` | Food page and its summary card, Add Meal, saved items, Food Analytics; `FoodCharts.kt` holds the food/water/weight chart sections |
+| `ui/common/` | Shared helpers; `Charts.kt` is the chart kit (pill bars, columns, trend lines, month heatmap) |
 | `ui/progress/` | Pics tab: progress photo grid, take/edit progress photo (blurred by default) |
 | `ui/doorcode/` | Door code: Settings photo picker and the full-brightness pop-out on the home screen |
 | `ui/settings/` | Dark/Light, theme color (presets + color wheel), export/import |

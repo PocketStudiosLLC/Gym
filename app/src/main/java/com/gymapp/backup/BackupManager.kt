@@ -157,6 +157,10 @@ data class BPreferences(
     val weightLb: Double? = null,
     val age: Int? = null,
     val sex: String? = null,
+    /** Macro goals in grams, added in app 0.1.8. */
+    val proteinGoal: Int? = null,
+    val fatGoal: Int? = null,
+    val carbsGoal: Int? = null,
 )
 
 /** A backup file that has been read and checked, ready to import. */
@@ -248,6 +252,7 @@ class BackupManager(
                     doorCodeEnabled = prefs.doorCodeEnabled,
                     calorieGoal = pr.calorieGoal, heightFt = pr.heightFt, heightIn = pr.heightIn,
                     weightLb = pr.weightLb, age = pr.age, sex = pr.sex?.name,
+                    proteinGoal = pr.proteinGoal, fatGoal = pr.fatGoal, carbsGoal = pr.carbsGoal,
                 )
             },
             routines = routines.map { r ->
@@ -501,12 +506,13 @@ class BackupManager(
             d.preferences.doorCodeEnabled?.let { settings.setDoorCodeEnabled(it) }
             d.preferences.let { bp ->
                 // Older backups have no profile; keep what's on the phone in that case.
-                val hasProfile = listOf(bp.calorieGoal, bp.heightFt, bp.heightIn, bp.weightLb, bp.age, bp.sex).any { it != null }
+                val hasProfile = listOf(bp.calorieGoal, bp.heightFt, bp.heightIn, bp.weightLb, bp.age, bp.sex, bp.proteinGoal, bp.fatGoal, bp.carbsGoal).any { it != null }
                 if (hasProfile) {
                     settings.setProfile(
                         Profile(
                             bp.calorieGoal, bp.heightFt, bp.heightIn, bp.weightLb, bp.age,
                             bp.sex?.let { runCatching { Sex.valueOf(it) }.getOrNull() },
+                            proteinGoal = bp.proteinGoal, fatGoal = bp.fatGoal, carbsGoal = bp.carbsGoal,
                         ),
                     )
                 }

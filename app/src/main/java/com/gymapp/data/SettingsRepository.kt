@@ -54,6 +54,10 @@ data class Profile(
     val weightLb: Double? = null,
     val age: Int? = null,
     val sex: Sex? = null,
+    /** Daily macro goals in grams. */
+    val proteinGoal: Int? = null,
+    val fatGoal: Int? = null,
+    val carbsGoal: Int? = null,
 ) {
     val heightInches: Double? get() = if (heightFt == null && heightIn == null) null else (heightFt ?: 0) * 12 + (heightIn ?: 0.0)
 
@@ -125,6 +129,9 @@ class SettingsRepository(private val context: Context) {
     private val weightKey = doublePreferencesKey("profile_weight_lb")
     private val ageKey = intPreferencesKey("age")
     private val sexKey = stringPreferencesKey("sex")
+    private val proteinGoalKey = intPreferencesKey("protein_goal")
+    private val fatGoalKey = intPreferencesKey("fat_goal")
+    private val carbsGoalKey = intPreferencesKey("carbs_goal")
 
     val profile: Flow<Profile> = context.settingsStore.data.map { p ->
         Profile(
@@ -134,6 +141,9 @@ class SettingsRepository(private val context: Context) {
             weightLb = p[weightKey],
             age = p[ageKey],
             sex = p[sexKey]?.let { runCatching { Sex.valueOf(it) }.getOrNull() },
+            proteinGoal = p[proteinGoalKey],
+            fatGoal = p[fatGoalKey],
+            carbsGoal = p[carbsGoalKey],
         )
     }
 
@@ -144,6 +154,9 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun setCalorieGoal(v: Int?) = put(calorieGoalKey, v)
+    suspend fun setProteinGoal(v: Int?) = put(proteinGoalKey, v)
+    suspend fun setFatGoal(v: Int?) = put(fatGoalKey, v)
+    suspend fun setCarbsGoal(v: Int?) = put(carbsGoalKey, v)
     suspend fun setHeight(ft: Int?, inches: Double?) {
         put(heightFtKey, ft)
         put(heightInKey, inches)
@@ -153,6 +166,9 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSex(v: Sex?) = put(sexKey, v?.name)
     suspend fun setProfile(p: Profile) {
         setCalorieGoal(p.calorieGoal)
+        setProteinGoal(p.proteinGoal)
+        setFatGoal(p.fatGoal)
+        setCarbsGoal(p.carbsGoal)
         setHeight(p.heightFt, p.heightIn)
         setProfileWeight(p.weightLb)
         setAge(p.age)

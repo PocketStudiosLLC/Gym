@@ -52,7 +52,7 @@ import com.gymapp.ui.day.ConfirmDialog
 import kotlinx.coroutines.launch
 
 /**
- * "Save" from the Food tab's + menu (or "New saved item" in the widget popup):
+ * "New saved food/drink" in the widget popup:
  * stores a food or drink to log again later.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -196,7 +196,7 @@ fun SavedItemList(
     kind: SavedKind,
     onPick: (SavedItem) -> Unit,
     modifier: Modifier = Modifier,
-    emptyHint: String = "Nothing saved yet. In the app, open the Food tab, tap + and choose Save.",
+    emptyHint: String = "Nothing saved yet. Meals you log with a name are saved automatically.",
 ) {
     val app = LocalContext.current.container
     val scope = rememberCoroutineScope()

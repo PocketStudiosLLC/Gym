@@ -81,6 +81,9 @@ interface FoodDao {
     @Query("SELECT * FROM saved_item") suspend fun allSaved(): List<SavedItem>
     @Insert suspend fun insertSaved(s: SavedItem): Long
     @Query("DELETE FROM saved_item WHERE id = :id") suspend fun deleteSaved(id: Long)
+    @Query("SELECT * FROM saved_item WHERE kind = 'FOOD' AND lower(trim(name)) = lower(trim(:name)) LIMIT 1")
+    suspend fun savedFoodNamed(name: String): SavedItem?
+    @Update suspend fun updateSaved(s: SavedItem)
     @Query("DELETE FROM saved_item") suspend fun wipeSaved()
 
     @Insert suspend fun insertWeight(w: BodyWeight): Long

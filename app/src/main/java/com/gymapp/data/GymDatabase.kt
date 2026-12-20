@@ -225,7 +225,7 @@ data class LastUsed(val exerciseId: Long, val lastDate: LocalDate)
         SavedItem::class,
         ProgressPhoto::class,
     ],
-    version = 10,
+    version = 11,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -237,8 +237,30 @@ abstract class GymDatabase : RoomDatabase() {
     companion object {
         fun create(context: Context): GymDatabase =
             Room.databaseBuilder(context, GymDatabase::class.java, "gym.db")
-                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10, MIGRATION_10_11)
                 .build()
+
+        /**
+         * v11 auto-saves named meals: every meal name already logged becomes a saved food
+         * (with its most recent values) unless a saved food of that name exists.
+         */
+        val MIGRATION_10_11 = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                val uuid = "lower(hex(randomblob(4)) || '-' || hex(randomblob(2)) || '-4' || substr(hex(randomblob(2)), 2) || '-' || " +
+                    "substr('89ab', 1 + (abs(random()) % 4), 1) || substr(hex(randomblob(2)), 2) || '-' || hex(randomblob(6)))"
+                db.execSQL(
+                    """
+                    INSERT INTO `saved_item` (`uuid`, `kind`, `name`, `createdAt`, `calories`, `fatG`, `proteinG`, `carbsG`, `ml`, `creatineG`)
+                    SELECT $uuid, 'FOOD', trim(m.`name`), m.`loggedAt`, m.`calories`, m.`fatG`, m.`proteinG`, m.`carbsG`, 0, 0.0
+                    FROM `meal` m
+                    WHERE trim(m.`name`) != ''
+                      AND m.`id` = (SELECT m2.`id` FROM `meal` m2 WHERE lower(trim(m2.`name`)) = lower(trim(m.`name`))
+                                    ORDER BY m2.`loggedAt` DESC, m2.`id` DESC LIMIT 1)
+                      AND NOT EXISTS (SELECT 1 FROM `saved_item` s WHERE s.`kind` = 'FOOD' AND lower(trim(s.`name`)) = lower(trim(m.`name`)))
+                    """.trimIndent(),
+                )
+            }
+        }
 
         /** v10 lets one exercise belong to several supersets (each over its own run of sets). */
         val MIGRATION_9_10 = object : Migration(9, 10) {

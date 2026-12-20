@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -29,7 +30,14 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.Restaurant
+import androidx.compose.material.icons.filled.Bookmarks
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.runtime.collectAsState
+import com.gymapp.data.SavedKind
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -211,6 +219,47 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
                             Spacer(Modifier.width(8.dp))
                             Text("Remove")
                         }
+                    }
+                }
+            }
+
+            // Saved meals: picking one fills in the name, calories and macros.
+            val savedMeals by app.food.saved.collectAsState(initial = emptyList())
+            val foods = savedMeals.filter { it.kind == SavedKind.FOOD }
+            var savedOpen by remember { mutableStateOf(false) }
+            Box {
+                OutlinedButton(onClick = { savedOpen = true }, modifier = Modifier.fillMaxWidth()) {
+                    Icon(Icons.Default.Bookmarks, null)
+                    Spacer(Modifier.width(8.dp))
+                    Text("Saved Meals", Modifier.weight(1f))
+                    Icon(if (savedOpen) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown, null)
+                }
+                DropdownMenu(expanded = savedOpen, onDismissRequest = { savedOpen = false }, modifier = Modifier.heightIn(max = 360.dp)) {
+                    if (foods.isEmpty()) {
+                        DropdownMenuItem(
+                            text = { Text("No saved meals yet. Meals you log with a name show up here.") },
+                            onClick = { savedOpen = false },
+                            enabled = false,
+                        )
+                    }
+                    foods.forEach { item ->
+                        DropdownMenuItem(
+                            text = {
+                                Column {
+                                    Text(item.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(savedDetail(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            },
+                            onClick = {
+                                savedOpen = false
+                                fun g(v: Double) = if (v == 0.0) "" else formatGrams(v)
+                                name = item.name
+                                calories = item.calories.toString()
+                                protein = g(item.proteinG)
+                                carbs = g(item.carbsG)
+                                fat = g(item.fatG)
+                            },
+                        )
                     }
                 }
             }

@@ -36,7 +36,20 @@ import kotlinx.coroutines.launch
 private fun String.num(): Double? = replace(',', '.').trim().toDoubleOrNull()
 private fun Double?.text() = this?.let(::formatWeight).orEmpty()
 
-/** Settings → Data, top: daily calorie goal, then height/weight/age/sex and the resulting BMR. */
+/** One daily macro goal box (grams). */
+@Composable
+private fun MacroGoalField(label: String, value: String, modifier: Modifier, onChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = modifier,
+    )
+}
+
+/** Settings → Data, top: daily calorie and macro goals, then height/weight/age/sex and the resulting BMR. */
 @Composable
 fun ProfileSection() {
     val app = LocalContext.current.container
@@ -55,6 +68,9 @@ private fun ProfileEditor(initial: Profile) {
     val latestWeighIn = weights.lastOrNull()?.weightLb
 
     var goal by remember { mutableStateOf(initial.calorieGoal?.toString().orEmpty()) }
+    var protein by remember { mutableStateOf(initial.proteinGoal?.toString().orEmpty()) }
+    var fat by remember { mutableStateOf(initial.fatGoal?.toString().orEmpty()) }
+    var carbs by remember { mutableStateOf(initial.carbsGoal?.toString().orEmpty()) }
     var ft by remember { mutableStateOf(initial.heightFt?.toString().orEmpty()) }
     var inches by remember { mutableStateOf(initial.heightIn.text()) }
     var weight by remember { mutableStateOf(initial.weightLb.text()) }
@@ -79,6 +95,26 @@ private fun ProfileEditor(initial: Profile) {
             supportingText = { Text("Shown on the Food tab against what you've eaten") },
             modifier = Modifier.fillMaxWidth(),
         )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MacroGoalField("Protein (g)", protein, Modifier.weight(1f)) { v ->
+                if (digits(v, 4)) {
+                    protein = v
+                    scope.launch { app.settings.setProteinGoal(v.toIntOrNull()?.takeIf { it > 0 }) }
+                }
+            }
+            MacroGoalField("Fat (g)", fat, Modifier.weight(1f)) { v ->
+                if (digits(v, 4)) {
+                    fat = v
+                    scope.launch { app.settings.setFatGoal(v.toIntOrNull()?.takeIf { it > 0 }) }
+                }
+            }
+            MacroGoalField("Carbs (g)", carbs, Modifier.weight(1f)) { v ->
+                if (digits(v, 4)) {
+                    carbs = v
+                    scope.launch { app.settings.setCarbsGoal(v.toIntOrNull()?.takeIf { it > 0 }) }
+                }
+            }
+        }
 
         Text("Body", style = MaterialTheme.typography.titleSmall)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
