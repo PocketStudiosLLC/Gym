@@ -80,6 +80,8 @@ import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.gymapp.backup.BackupException
+import com.gymapp.data.DistanceUnit
+import androidx.compose.material.icons.filled.Straighten
 import com.gymapp.backup.ImportMode
 import com.gymapp.backup.ParsedBackup
 import com.gymapp.LocalAppContainer
@@ -289,6 +291,25 @@ fun SettingsScreen(onBack: () -> Unit, onNewRoutine: () -> Unit, onEditRoutine: 
             AnimatedVisibility(visible = settings.doorCodeEnabled, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
                 DoorCodeSettings(Modifier.padding(top = 4.dp, bottom = 16.dp))
             }
+            HorizontalDivider()
+            ListItem(
+                headlineContent = { Text("Distance units") },
+                supportingContent = { Text("For cardio distance") },
+                leadingContent = { Icon(Icons.Default.Straighten, null) },
+                trailingContent = {
+                    SingleChoiceSegmentedButtonRow {
+                        DistanceUnit.entries.forEachIndexed { i, unit ->
+                            SegmentedButton(
+                                selected = settings.distanceUnit == unit,
+                                onClick = { scope.launch { app.settings.setDistanceUnit(unit) } },
+                                shape = SegmentedButtonDefaults.itemShape(i, DistanceUnit.entries.size),
+                                icon = {},
+                            ) { Text(unit.short) }
+                        }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+            )
             HorizontalDivider()
             SectionTitle("Backup")
             ListItem(

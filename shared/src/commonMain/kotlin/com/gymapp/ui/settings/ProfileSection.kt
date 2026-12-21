@@ -1,5 +1,7 @@
 package com.gymapp.ui.settings
 
+import com.gymapp.ui.theme.cardEdge
+
 import com.gymapp.platform.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -197,7 +199,7 @@ private fun ProfileEditor(initial: Profile) {
 private fun BmrCard(profile: Profile) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().cardEdge(),
     ) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             Text("Basal metabolic rate", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)

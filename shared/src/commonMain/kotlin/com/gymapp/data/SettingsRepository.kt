@@ -44,6 +44,16 @@ fun parseAccent(value: String?): Int {
     }
 }
 
+enum class DistanceUnit(val label: String, val short: String, val kmPerUnit: Double) {
+    MILES("Miles", "mi", 1.609344),
+    KM("Kilometers", "km", 1.0),
+    FEET("Feet", "ft", 0.0003048),
+    ;
+
+    /** The next unit when tapping through them on a cardio card. */
+    val next: DistanceUnit get() = entries[(ordinal + 1) % entries.size]
+}
+
 enum class Sex(val label: String) { MALE("Male"), FEMALE("Female") }
 
 /** Personal details for the calorie goal and BMR. Any field may be unset. */
@@ -96,6 +106,8 @@ data class AppSettings(
     val doorCodeEnabled: Boolean = false,
     /** Photo of the gym's entry barcode / QR code, or null until one is added. */
     val doorCodePath: String? = null,
+    /** How cardio distances are typed and shown. */
+    val distanceUnit: DistanceUnit = DistanceUnit.MILES,
 )
 
 class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
@@ -108,6 +120,7 @@ class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
     private val doorCodeEnabledKey = booleanPreferencesKey("door_code_enabled")
     private val doorCodePathKey = stringPreferencesKey("door_code_path")
     private val wallpaperImageKey = stringPreferencesKey("wallpaper_image")
+    private val distanceUnitKey = stringPreferencesKey("distance_unit")
 
     val settings: Flow<AppSettings> = settingsStore.data.map { p ->
         AppSettings(
@@ -120,6 +133,7 @@ class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
             doorCodeEnabled = p[doorCodeEnabledKey] ?: false,
             doorCodePath = p[doorCodePathKey],
             wallpaperImage = p[wallpaperImageKey],
+            distanceUnit = p[distanceUnitKey]?.let { runCatching { DistanceUnit.valueOf(it) }.getOrNull() } ?: DistanceUnit.MILES,
         )
     }
 
@@ -186,4 +200,5 @@ class SettingsRepository(private val settingsStore: DataStore<Preferences>) {
     suspend fun setDoorCodeEnabled(on: Boolean) = settingsStore.edit { it[doorCodeEnabledKey] = on }
     suspend fun setDoorCodePath(path: String?) = put(doorCodePathKey, path)
     suspend fun setWallpaperImage(path: String?) = put(wallpaperImageKey, path)
+    suspend fun setDistanceUnit(unit: DistanceUnit) = settingsStore.edit { it[distanceUnitKey] = unit.name }
 }

@@ -1,5 +1,8 @@
 package com.gymapp.ui.food
 
+import com.gymapp.ui.theme.cardEdge
+
+import com.gymapp.data.displayName
 import com.gymapp.platform.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
@@ -109,7 +112,7 @@ fun FoodPage(date: LocalDate, onEditMeal: (Long) -> Unit) {
                 "weigh-in of ${formatWeight(w.weightLb)} lb", edit = { editing = FoodEdit.Weight(w) }) { app.food.deleteWeight(w) })
         }
         dayMeals.forEach { m ->
-            add(FoodRow("m${m.id}", Icons.Default.Restaurant, m.name.ifBlank { "Meal" }, mealDetail(m), m.loggedAt, m.photoPath,
+            add(FoodRow("m${m.id}", Icons.Default.Restaurant, m.displayName.ifBlank { "Meal" }, mealDetail(m), m.loggedAt, m.photoPath,
                 m.name.ifBlank { "this meal" }, edit = { onEditMeal(m.id) }) { app.food.deleteMeal(m) })
         }
         dayWater.forEach { w ->
@@ -181,7 +184,7 @@ private fun mealDetail(m: Meal) =
 private fun LogRow(row: FoodRow, onLongPress: () -> Unit) {
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-        modifier = Modifier.fillMaxWidth().combinedClickable(
+        modifier = Modifier.fillMaxWidth().cardEdge().combinedClickable(
             onClick = row.edit,
             onClickLabel = "Edit",
             onLongClick = onLongPress,

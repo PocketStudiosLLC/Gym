@@ -67,7 +67,7 @@ fun ExerciseThumb(name: String, photoPath: String?, size: Dp = 52.dp, modifier: 
             modifier = modifier
                 .size(size)
                 .clip(shape)
-                .background(MaterialTheme.colorScheme.primaryContainer),
+                .background(com.gymapp.ui.theme.accentBrush(MaterialTheme.colorScheme.primaryContainer)),
             contentAlignment = Alignment.Center,
         ) {
             Text(

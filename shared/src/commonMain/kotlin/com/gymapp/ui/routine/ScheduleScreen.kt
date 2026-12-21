@@ -1,5 +1,7 @@
 package com.gymapp.ui.routine
 
+import com.gymapp.ui.theme.cardEdge
+
 import com.gymapp.platform.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.shape.CircleShape
@@ -327,7 +329,7 @@ private fun DayBox(date: LocalDate, plan: PlannedDay?, isToday: Boolean, tall: B
 private fun LoopCard(plans: List<PlannedDay>, canLoop: Boolean, onLoop: () -> Unit) {
     val scheme = MaterialTheme.colorScheme
     val cycles = plans.mapNotNull { it.repeatDays }.distinct().sorted()
-    Card(colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer), modifier = Modifier.fillMaxWidth()) {
+    Card(colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer), modifier = Modifier.fillMaxWidth().cardEdge()) {
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(Icons.Default.Loop, null, tint = scheme.primary)

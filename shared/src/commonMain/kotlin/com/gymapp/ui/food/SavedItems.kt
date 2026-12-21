@@ -23,6 +23,14 @@ import androidx.compose.material.icons.filled.Restaurant
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Remove
+import androidx.compose.foundation.clickable
+import com.gymapp.data.formatQuantity
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -68,6 +76,7 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
     var fat by rememberSaveable { mutableStateOf("") }
     var ml by rememberSaveable { mutableStateOf("") }
     var creatine by rememberSaveable { mutableStateOf("") }
+    var scalable by rememberSaveable { mutableStateOf(false) }
 
     fun num(s: String): Double? = if (s.isBlank()) 0.0 else s.replace(',', '.').trim().toDoubleOrNull()?.takeIf { it >= 0 }
     fun int(s: String): Int? = if (s.isBlank()) 0 else s.trim().toIntOrNull()?.takeIf { it >= 0 }
@@ -122,6 +131,7 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                        ScalableCheck(scalable, { scalable = it }, askedWhen = "each time you log it")
                     }
                     SavedKind.DRINK -> {
                         Field("Amount (mL)", ml, { ml = it }, KeyboardType.Number, Modifier.fillMaxWidth())
@@ -144,7 +154,7 @@ fun SaveItemDialog(initialKind: SavedKind = SavedKind.FOOD, onDismiss: () -> Uni
                 scope.launch {
                     app.write {
                         when (kind) {
-                            SavedKind.FOOD -> app.food.saveFood(name, int(calories)!!, num(fat)!!, num(protein)!!, num(carbs)!!)
+                            SavedKind.FOOD -> app.food.saveFood(name, int(calories)!!, num(fat)!!, num(protein)!!, num(carbs)!!, scalable)
                             SavedKind.DRINK -> app.food.saveDrink(name, int(ml)!!, int(calories)!!, num(creatine)!!)
                         }
                     }
@@ -177,7 +187,7 @@ private fun Field(
 
 fun savedDetail(item: SavedItem): String = when (item.kind) {
     SavedKind.FOOD ->
-        "${item.calories} kcal · P ${formatGrams(item.proteinG)}g · C ${formatGrams(item.carbsG)}g · F ${formatGrams(item.fatG)}g"
+        (if (item.scalable) "Each: " else "") + "${item.calories} kcal · P ${formatGrams(item.proteinG)}g · C ${formatGrams(item.carbsG)}g · F ${formatGrams(item.fatG)}g"
     SavedKind.DRINK -> listOfNotNull(
         "${item.ml} mL",
         "${item.calories} kcal".takeIf { item.calories > 0 },
@@ -226,9 +236,12 @@ fun SavedItemList(
                         tint = MaterialTheme.colorScheme.primary,
                     )
                     Spacer(Modifier.width(12.dp))
-                    Column {
+                    Column(Modifier.weight(1f)) {
                         Text(item.name, style = MaterialTheme.typography.bodyLarge, fontWeight = FontWeight.SemiBold)
                         Text(savedDetail(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
+                    IconButton(onClick = { scope.launch { app.write { app.food.hideSaved(item) } } }) {
+                        Icon(Icons.Default.Close, contentDescription = "Stop suggesting ${item.name}", tint = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
@@ -247,4 +260,60 @@ fun SavedItemList(
             },
         )
     }
+}
+
+/** "Scalable" tick box: the values are for one (an egg, a slice), and logging it asks how many. */
+@Composable
+fun ScalableCheck(
+    checked: Boolean,
+    onChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    /** When the "how many?" question comes up, for the hint. */
+    askedWhen: String = "when you save",
+) {
+    Row(
+        modifier.fillMaxWidth().clickable { onChange(!checked) }.padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Checkbox(checked = checked, onCheckedChange = onChange)
+        Column {
+            Text("Scalable", style = MaterialTheme.typography.bodyLarge)
+            Text(
+                "The values are for one (like one egg). You'll be asked how many $askedWhen.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+/** Asks how many of a scalable food were eaten (whole or decimal, e.g. 3 or 1.5). */
+@Composable
+fun QuantityDialog(name: String, initial: Double = 1.0, onDismiss: () -> Unit, onConfirm: (Double) -> Unit) {
+    var text by rememberSaveable { mutableStateOf(formatQuantity(initial)) }
+    val q = text.replace(',', '.').toDoubleOrNull()?.takeIf { it > 0 }
+    fun step(by: Double) {
+        val next = ((q ?: 0.0) + by).coerceAtLeast(1.0)
+        text = formatQuantity(next)
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("How many ${name.trim().ifBlank { "servings" }}?") },
+        text = {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledTonalIconButton(onClick = { step(-1.0) }, enabled = (q ?: 0.0) > 1.0) { Icon(Icons.Default.Remove, "One fewer") }
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { v -> if (v.length <= 6 && v.all { it.isDigit() || it == '.' || it == ',' }) text = v },
+                    singleLine = true,
+                    keyboardOptions = numberKeyboard(KeyboardType.Decimal, ImeAction.Done),
+                    textStyle = MaterialTheme.typography.headlineSmall.copy(textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalIconButton(onClick = { step(1.0) }) { Icon(Icons.Default.Add, "One more") }
+            }
+        },
+        confirmButton = { TextButton(enabled = q != null, onClick = { onConfirm(q!!) }) { Text("Add") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    )
 }

@@ -56,6 +56,9 @@ import com.gymapp.data.SavedKind
 import com.gymapp.ui.common.write
 import com.gymapp.ui.food.SaveItemDialog
 import com.gymapp.ui.food.SavedItemList
+import com.gymapp.ui.food.QuantityDialog
+import com.gymapp.LocalAppContainer
+import androidx.compose.runtime.CompositionLocalProvider
 import com.gymapp.ui.theme.GymTheme
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -76,6 +79,8 @@ class QuickAddActivity : ComponentActivity() {
         val initial = runBlocking { container.settings.current() }
         setContent {
             val settings by container.settings.settings.collectAsStateWithLifecycle(initial)
+            // The shared saved-item list and dialogs read the app through LocalAppContainer.
+            CompositionLocalProvider(LocalAppContainer provides container) {
             GymTheme(settings.mode, settings.color) {
                 QuickAddPopup(
                     kind = kind,
@@ -91,14 +96,16 @@ class QuickAddActivity : ComponentActivity() {
                     onPick = ::log,
                 )
             }
+            }
         }
     }
 
-    private fun log(item: SavedItem) {
+    private fun log(item: SavedItem, quantity: Double?) {
         val app = container
         lifecycleScope.launch {
-            app.write { app.food.logSaved(item) }
-            Toast.makeText(applicationContext, "Logged ${item.name}", Toast.LENGTH_SHORT).show()
+            app.write { app.food.logSaved(item, quantity) }
+            val what = quantity?.let { "${item.name} × ${com.gymapp.data.formatQuantity(it)}" } ?: item.name
+            Toast.makeText(applicationContext, "Logged $what", Toast.LENGTH_SHORT).show()
             finish()
         }
     }
@@ -114,11 +121,13 @@ class QuickAddActivity : ComponentActivity() {
 }
 
 @Composable
-private fun QuickAddPopup(kind: SavedKind, onDismiss: () -> Unit, onAddNew: () -> Unit, onPick: (SavedItem) -> Unit) {
+private fun QuickAddPopup(kind: SavedKind, onDismiss: () -> Unit, onAddNew: () -> Unit, onPick: (SavedItem, Double?) -> Unit) {
     val app = androidx.compose.ui.platform.LocalContext.current.container
     val saved by app.food.saved.collectAsState(initial = emptyList())
     var savedOpen by rememberSaveable { mutableStateOf(false) }
     var creating by rememberSaveable { mutableStateOf(false) }
+    /** A scalable food waiting for "how many?". */
+    var counting by remember { mutableStateOf<SavedItem?>(null) }
     val noRipple = remember { MutableInteractionSource() }
 
     // Scrim: tapping outside the card closes the popup.
@@ -151,7 +160,7 @@ private fun QuickAddPopup(kind: SavedKind, onDismiss: () -> Unit, onAddNew: () -
                 AnimatedVisibility(savedOpen, enter = expandVertically(), exit = shrinkVertically()) {
                     Column {
                         HorizontalDivider(Modifier.padding(horizontal = 16.dp))
-                        SavedItemList(saved, kind, onPick, emptyHint = "Nothing saved yet.")
+                        SavedItemList(saved, kind, { item -> if (item.scalable) counting = item else onPick(item, null) }, emptyHint = "Nothing saved yet.")
                         Option(
                             if (kind == SavedKind.FOOD) "New saved food" else "New saved drink",
                             Icons.Default.BookmarkAdd,
@@ -167,6 +176,12 @@ private fun QuickAddPopup(kind: SavedKind, onDismiss: () -> Unit, onAddNew: () -
 
     // Saving keeps the popup open with the list showing, so the new item can be logged straight away.
     if (creating) SaveItemDialog(initialKind = kind) { creating = false }
+    counting?.let { item ->
+        QuantityDialog(item.name, onDismiss = { counting = null }) { q ->
+            counting = null
+            onPick(item, q)
+        }
+    }
 }
 
 @Composable

@@ -37,7 +37,7 @@ data class FinishedWorkout(val elapsedMs: Long, val firstEntryId: Long)
 /**
  * The workout stopwatch. Times are wall-clock millis so they survive process death.
  * [paused] means the clock isn't running (the pause button); [stopped] means the workout was
- * finished (the square button, or going idle), so there is no ongoing notification. The time
+ * finished (the check mark, or going idle), so there is no ongoing notification. The time
  * stays on screen either way. Adding an exercise or logging a set picks the clock up again,
  * except over [NEW_WORKOUT_GAP_MS] since the last activity, which starts a new workout. A new
  * day always starts a new one, and the earlier day's workouts are kept in
@@ -100,12 +100,20 @@ class StopwatchController(
 
     private val mutex = Mutex()
 
+    /** True while something (a running cardio timer) should keep the workout from going idle. */
+    var keepAlive: suspend () -> Boolean = { false }
+
     init {
         // Stop the clock once it has been idle for IDLE_STOP_MS.
         scope.launch {
             _state.collectLatest { s ->
                 if (s == null || !s.running) return@collectLatest
                 delay((s.idleDeadline - nowMillis()).coerceAtLeast(0))
+                // A cardio session counts as activity: push the deadline back instead of stopping.
+                if (runCatching { keepAlive() }.getOrDefault(false)) {
+                    update { cur -> if (cur != null && cur.running) cur.copy(lastActivityAt = nowMillis()) else cur }
+                    return@collectLatest
+                }
                 update { cur ->
                     val idle = cur != null && cur.running && nowMillis() >= cur.idleDeadline
                     if (idle) cur!!.frozenAt(cur.idleDeadline, stop = true) else cur
@@ -131,7 +139,10 @@ class StopwatchController(
                 firstEntryId = p[firstEntryKey] ?: 0,
                 earlier = decodeEarlier(p[earlierKey].orEmpty()),
             )
-            if (s.running && nowMillis() >= s.idleDeadline) s = s.frozenAt(s.idleDeadline, stop = true)
+            if (s.running && nowMillis() >= s.idleDeadline) {
+                s = if (runCatching { keepAlive() }.getOrDefault(false)) s.copy(lastActivityAt = nowMillis())
+                else s.frozenAt(s.idleDeadline, stop = true)
+            }
             mutex.withLock {
                 // A finished workout from an earlier day moves to that day's history.
                 val next = if (s.stopped && s.day != today().toEpochDay()) {

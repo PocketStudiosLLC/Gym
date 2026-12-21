@@ -27,6 +27,10 @@ import com.gymapp.data.accentToString
 import com.gymapp.data.parseAccent
 import com.gymapp.data.ThemeMode
 import com.gymapp.data.WorkoutSet
+import com.gymapp.data.DistanceUnit
+import com.gymapp.data.cardioElapsed
+import com.gymapp.data.cardioRunning
+import com.gymapp.data.isCardio
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
@@ -89,6 +93,8 @@ data class BProgress(
 data class BSaved(
     val uuid: String, val kind: String, val name: String, val createdAt: Long, val calories: Int,
     val fatG: Double = 0.0, val proteinG: Double = 0.0, val carbsG: Double = 0.0, val ml: Int = 0, val creatineG: Double = 0.0,
+    /** Added after app 0.1.9. */
+    val scalable: Boolean = false, val hidden: Boolean = false,
 )
 
 @Serializable
@@ -98,6 +104,8 @@ data class BWeight(val uuid: String, val date: String, val loggedAt: Long, val w
 data class BMeal(
     val uuid: String, val date: String, val loggedAt: Long, val name: String, val hasPhoto: Boolean,
     val calories: Int, val fatG: Double, val proteinG: Double, val carbsG: Double,
+    /** How many of a scalable food (added after app 0.1.9). */
+    val quantity: Double? = null,
 )
 
 @Serializable
@@ -135,6 +143,12 @@ data class BEntry(
     val sets: List<BSet>,
     val routineRun: String? = null,
     val routineName: String? = null,
+    /** Cardio session (added after app 0.1.9): its time (ms) and distance in km; null for a lifting entry. */
+    val cardioMs: Long? = null,
+    val distanceKm: Double? = null,
+    val cardioDone: Boolean? = null,
+    val cardioType: String? = null,
+    val distanceUnit: String? = null,
 )
 
 @Serializable
@@ -164,6 +178,8 @@ data class BPreferences(
     val progressBlur: Boolean? = null,
     /** Door code, added in app 0.1.6. Its image is `photos/door-code.jpg`. */
     val doorCodeEnabled: Boolean? = null,
+    /** Cardio distance unit (MILES or KM), added after app 0.1.9. */
+    val distanceUnit: String? = null,
     val calorieGoal: Int? = null,
     val heightFt: Int? = null,
     val heightIn: Double? = null,
@@ -245,6 +261,11 @@ class BackupManager(
                     position = e.position,
                     routineRun = e.routineRun,
                     routineName = e.routineName,
+                    cardioMs = if (e.isCardio) e.cardioElapsed(nowMillis()) else null,
+                    distanceKm = e.distanceKm,
+                    cardioDone = if (e.isCardio) e.cardioDone || e.cardioRunning else null,
+                    cardioType = e.cardioType,
+                    distanceUnit = e.distanceUnit,
                     sets = sets[e.id].orEmpty().sortedBy { it.setIndex }
                         .map { BSet(it.setIndex, it.reps, it.weightLb, it.completedAt) },
                 )
@@ -263,7 +284,7 @@ class BackupManager(
                 BPreferences(
                     prefs.mode.name, accentToString(prefs.color), wallpaper = prefs.wallpaper, foodEnabled = prefs.foodEnabled,
                     progressEnabled = prefs.progressEnabled, progressBlur = prefs.progressBlur,
-                    doorCodeEnabled = prefs.doorCodeEnabled,
+                    doorCodeEnabled = prefs.doorCodeEnabled, distanceUnit = prefs.distanceUnit.name,
                     calorieGoal = pr.calorieGoal, heightFt = pr.heightFt, heightIn = pr.heightIn,
                     weightLb = pr.weightLb, age = pr.age, sex = pr.sex?.name,
                     proteinGoal = pr.proteinGoal, fatGoal = pr.fatGoal, carbsGoal = pr.carbsGoal,
@@ -283,12 +304,12 @@ class BackupManager(
             meals = meals.map {
                 BMeal(
                     it.uuid, it.date.toString(), it.loggedAt, it.name, fileExists(it.photoPath),
-                    it.calories, it.fatG, it.proteinG, it.carbsG,
+                    it.calories, it.fatG, it.proteinG, it.carbsG, it.quantity,
                 )
             },
             water = foodDao.allWater().map { BWater(it.uuid, it.date.toString(), it.loggedAt, it.ml, it.calories, it.creatineG) },
             saved = foodDao.allSaved().map {
-                BSaved(it.uuid, it.kind.name, it.name, it.createdAt, it.calories, it.fatG, it.proteinG, it.carbsG, it.ml, it.creatineG)
+                BSaved(it.uuid, it.kind.name, it.name, it.createdAt, it.calories, it.fatG, it.proteinG, it.carbsG, it.ml, it.creatineG, it.scalable, it.hidden)
             },
             progress = progress.map {
                 BProgress(it.uuid, it.date.toString(), it.takenAt, it.title, it.muscleGroup?.name, it.description, it.weightLb)
@@ -394,7 +415,7 @@ class BackupManager(
                     val exerciseId = exId[be.exerciseUuid] ?: continue
                     val date = runCatching { LocalDate.parse(be.date) }.getOrNull() ?: continue
                     val position = if (mode == ImportMode.MERGE) dao.maxPosition(date) + 1 + be.position else be.position
-                    val id = dao.insertEntry(ExerciseEntry(uuid = be.uuid, exerciseId = exerciseId, date = date, position = position, routineRun = be.routineRun, routineName = be.routineName))
+                    val id = dao.insertEntry(ExerciseEntry(uuid = be.uuid, exerciseId = exerciseId, date = date, position = position, routineRun = be.routineRun, routineName = be.routineName, cardioMs = be.cardioMs, distanceKm = be.distanceKm, cardioDone = be.cardioDone ?: false, cardioType = be.cardioType, distanceUnit = be.distanceUnit))
                     dao.insertSets(
                         be.sets.map { WorkoutSet(entryId = id, setIndex = it.setIndex, reps = it.reps, weightLb = it.weightLb, completedAt = it.completedAt) },
                     )
@@ -428,7 +449,7 @@ class BackupManager(
                     foodDao.insertMeal(
                         Meal(
                             uuid = m.uuid, date = date, loggedAt = m.loggedAt, name = m.name, photoPath = photo,
-                            calories = m.calories, fatG = m.fatG, proteinG = m.proteinG, carbsG = m.carbsG,
+                            calories = m.calories, fatG = m.fatG, proteinG = m.proteinG, carbsG = m.carbsG, quantity = m.quantity,
                         ),
                     )
                 }
@@ -445,6 +466,7 @@ class BackupManager(
                         SavedItem(
                             uuid = b.uuid, kind = kind, name = b.name, createdAt = b.createdAt, calories = b.calories,
                             fatG = b.fatG, proteinG = b.proteinG, carbsG = b.carbsG, ml = b.ml, creatineG = b.creatineG,
+                            scalable = b.scalable, hidden = b.hidden,
                         ),
                     )
                 }
@@ -515,6 +537,7 @@ class BackupManager(
             d.preferences.progressEnabled?.let { settings.setProgressEnabled(it) }
             d.preferences.progressBlur?.let { settings.setProgressBlur(it) }
             d.preferences.doorCodeEnabled?.let { settings.setDoorCodeEnabled(it) }
+            d.preferences.distanceUnit?.let { u -> runCatching { DistanceUnit.valueOf(u) }.getOrNull() }?.let { settings.setDistanceUnit(it) }
             d.preferences.let { bp ->
                 // Older backups have no profile; keep what's on the phone in that case.
                 val hasProfile = listOf(bp.calorieGoal, bp.heightFt, bp.heightIn, bp.weightLb, bp.age, bp.sex, bp.proteinGoal, bp.fatGoal, bp.carbsGoal).any { it != null }

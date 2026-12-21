@@ -80,6 +80,12 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
     var protein by rememberSaveable { mutableStateOf("") }
     var carbs by rememberSaveable { mutableStateOf("") }
     var photo by rememberSaveable { mutableStateOf<String?>(null) }
+    /** The values are for one; saving asks how many. */
+    var scalable by rememberSaveable { mutableStateOf(false) }
+    /** The quantity question is showing. */
+    var asking by rememberSaveable { mutableStateOf(false) }
+    /** Editing a scalable meal: how many it was, to start the question from. */
+    var lastQuantity by rememberSaveable { mutableStateOf(1.0) }
     var saving by remember { mutableStateOf(false) }
     /** Editing: the meal's photo as saved, which must survive cancel and is only dropped on save. */
     var originalPhoto by rememberSaveable { mutableStateOf<String?>(null) }
@@ -90,8 +96,12 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
         val m = app.food.meal(mealId)
         if (m == null) { onDone(); return@LaunchedEffect }
         name = m.name
-        calories = m.calories.toString()
-        fun g(v: Double) = if (v == 0.0) "" else formatGrams(v)
+        // A scalable meal stores totals: show the values for one again.
+        val q = m.quantity?.takeIf { it > 0 } ?: 1.0
+        scalable = m.quantity != null
+        lastQuantity = q
+        calories = roundHalfUp(m.calories / q).toString()
+        fun g(v: Double) = if (v == 0.0) "" else formatGrams(v / q)
         protein = g(m.proteinG)
         carbs = g(m.carbsG)
         fat = g(m.fatG)
@@ -122,14 +132,25 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
     }
     PlatformBackHandler { cancel() }
 
-    fun save() {
+    fun store(quantity: Double?) {
         saving = true
         scope.launch {
             app.write {
-                if (mealId == null) app.food.addMeal(name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!)
-                else app.food.updateMeal(mealId, name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!)
+                if (mealId == null) app.food.addMeal(name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!, quantity)
+                else app.food.updateMeal(mealId, name, photo, cal!!, grams(fat)!!, grams(protein)!!, grams(carbs)!!, quantity)
             }
             onDone()
+        }
+    }
+
+    /** Scalable: ask how many first. */
+    fun save() {
+        if (scalable) asking = true else store(null)
+    }
+    if (asking) {
+        QuantityDialog(name, initial = lastQuantity, onDismiss = { asking = false }) { q ->
+            asking = false
+            store(q)
         }
     }
 
@@ -222,6 +243,12 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
                                     Text(savedDetail(item), style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
                             },
+                            // X: stop suggesting this one.
+                            trailingIcon = {
+                                IconButton(onClick = { scope.launch { app.write { app.food.hideSaved(item) } } }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Stop suggesting ${item.name}")
+                                }
+                            },
                             onClick = {
                                 savedOpen = false
                                 fun g(v: Double) = if (v == 0.0) "" else formatGrams(v)
@@ -230,6 +257,7 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
                                 protein = g(item.proteinG)
                                 carbs = g(item.carbsG)
                                 fat = g(item.fatG)
+                                scalable = item.scalable
                             },
                         )
                     }
@@ -255,6 +283,7 @@ fun AddMealScreen(mealId: Long? = null, onDone: () -> Unit) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            ScalableCheck(scalable, { scalable = it })
             Button(onClick = ::save, enabled = canSave, modifier = Modifier.fillMaxWidth()) { Text("Save") }
         }
     }

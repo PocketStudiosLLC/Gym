@@ -7,6 +7,15 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.border
+import androidx.compose.material3.CardDefaults
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.gymapp.platform.colorToHsl
@@ -41,6 +50,110 @@ private fun tonesFor(argb: Int): Tones {
     )
 }
 
+/**
+ * The solid themes: neutrals carry a little of the theme color's hue so pages, cards and chips feel
+ * like one palette instead of plain grey, and the highlight containers are softer. The page
+ * background itself is transparent; [SolidBackdrop] paints it (base color plus a glow).
+ */
+private fun solidSchemeFor(mode: ThemeMode, color: Int): ColorScheme {
+    val hsl = FloatArray(3).also { colorToHsl(color, it) }
+    val hue = hsl[0]
+    val sat = hsl[1]
+    fun at(s: Float, l: Float) = Color(hslToColor(floatArrayOf(hue, s.coerceIn(0f, 1f), l)))
+    fun tint(l: Float, strength: Float) = at(sat * strength, l)
+    val base = schemeFor(mode, color)
+    return when (mode) {
+        ThemeMode.DARK -> base.copy(
+            primaryContainer = at(sat * 0.55f, 0.24f),
+            onPrimaryContainer = at(sat, 0.9f),
+            secondaryContainer = at(sat * 0.5f, 0.33f),
+            background = Color.Transparent,
+            surface = tint(0.075f, 0.22f),
+            surfaceVariant = tint(0.2f, 0.18f),
+            onSurfaceVariant = tint(0.8f, 0.12f),
+            surfaceContainerLowest = tint(0.06f, 0.22f),
+            surfaceContainerLow = tint(0.095f, 0.2f),
+            surfaceContainer = tint(0.13f, 0.2f),
+            surfaceContainerHigh = tint(0.16f, 0.2f),
+            surfaceContainerHighest = tint(0.2f, 0.18f),
+            outline = tint(0.55f, 0.12f),
+            outlineVariant = tint(0.26f, 0.16f),
+        )
+        ThemeMode.LIGHT -> base.copy(
+            primaryContainer = at(sat * 0.8f, 0.9f),
+            secondaryContainer = at(sat * 0.6f, 0.95f),
+            background = Color.Transparent,
+            surface = tint(0.955f, 0.45f),
+            surfaceVariant = at(sat * 0.75f, 0.91f),
+            onSurfaceVariant = tint(0.32f, 0.15f),
+            surfaceContainerLowest = Color.White,
+            surfaceContainerLow = tint(0.965f, 0.65f),
+            surfaceContainer = tint(0.993f, 0.6f),
+            surfaceContainerHigh = tint(0.96f, 0.7f),
+            surfaceContainerHighest = tint(0.92f, 0.35f),
+            outline = tint(0.5f, 0.12f),
+            outlineVariant = tint(0.85f, 0.2f),
+        )
+    }
+}
+
+/** Card edge for the solid light theme: a tinted outline and soft shadow so white cards don't look flat. */
+private val LocalCardEdge = staticCompositionLocalOf<Color?> { null }
+
+/**
+ * Gives a card the theme's edge (outline and colored shadow) in the light theme; does nothing in
+ * dark or Transparent mode. Pass the card's shape.
+ */
+@Composable
+fun Modifier.cardEdge(shape: Shape = CardDefaults.shape): Modifier {
+    val edge = LocalCardEdge.current ?: return this
+    return this
+        .shadow(6.dp, shape, ambientColor = edge, spotColor = edge)
+        .border(2.dp, edge.copy(alpha = 0.45f), shape)
+}
+
+/** Accent gradient for the light theme's highlight tiles (timer, exercise initials); null elsewhere. */
+private val LocalAccent = staticCompositionLocalOf<Brush?> { null }
+
+/** The light theme's accent gradient, or a plain [fallback] fill in dark and Transparent mode. */
+@Composable
+fun accentBrush(fallback: Color): Brush = LocalAccent.current ?: SolidColor(fallback)
+
+private fun lightAccent(color: Int): Brush {
+    val hsl = FloatArray(3).also { colorToHsl(color, it) }
+    fun at(h: Float, s: Float, l: Float) = Color(hslToColor(floatArrayOf((h + 360f) % 360f, s.coerceIn(0f, 1f), l)))
+    return Brush.linearGradient(
+        listOf(at(hsl[0] - 18f, hsl[1] * 0.85f, 0.86f), at(hsl[0] + 22f, hsl[1] * 0.8f, 0.91f)),
+    )
+}
+
+/** Page background for the solid themes: the base color with a soft glow of the theme color at the top. */
+@Composable
+private fun SolidBackdrop(mode: ThemeMode, color: Int) {
+    val scheme = MaterialTheme.colorScheme
+    val base = scheme.surface
+    val glow = scheme.primary.copy(alpha = if (mode == ThemeMode.DARK) 0.22f else 0.16f)
+    val glow2 = scheme.primary.copy(alpha = if (mode == ThemeMode.DARK) 0.10f else 0.08f)
+    androidx.compose.foundation.Canvas(Modifier.fillMaxSize()) {
+        drawRect(base)
+        drawRect(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(glow, Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(size.width * 0.2f, 0f),
+                radius = size.maxDimension * 0.55f,
+            ),
+        )
+        drawRect(
+            androidx.compose.ui.graphics.Brush.radialGradient(
+                listOf(glow2, Color.Transparent),
+                center = androidx.compose.ui.geometry.Offset(size.width, size.height),
+                radius = size.maxDimension * 0.5f,
+            ),
+        )
+    }
+}
+
+/** The original scheme. Transparent mode is built on this one, so it looks the same as before. */
 private fun schemeFor(mode: ThemeMode, color: Int): ColorScheme {
     val t = tonesFor(color)
     return when (mode) {
@@ -130,10 +243,16 @@ fun GymTheme(
     backdrop: String? = null,
     content: @Composable () -> Unit,
 ) {
-    val scheme = schemeFor(mode, color)
+    val scheme = if (wallpaper) schemeFor(mode, color).glass() else solidSchemeFor(mode, color)
     // One tree for both modes, so toggling wallpaper doesn't reset navigation or other state below.
-    MaterialTheme(colorScheme = if (wallpaper) scheme.glass() else scheme) {
+    val edge = if (!wallpaper && mode == ThemeMode.LIGHT) scheme.primary else null
+    MaterialTheme(colorScheme = scheme) {
+      CompositionLocalProvider(
+          LocalCardEdge provides edge,
+          LocalAccent provides if (edge != null) lightAccent(color) else null,
+      ) {
         Box(Modifier.fillMaxSize()) {
+            if (!wallpaper) SolidBackdrop(mode, color)
             if (wallpaper && backdrop != null) {
                 coil3.compose.AsyncImage(
                     model = com.gymapp.platform.photoModel(backdrop),
@@ -144,5 +263,6 @@ fun GymTheme(
             }
             content()
         }
+      }
     }
 }

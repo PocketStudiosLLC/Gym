@@ -33,6 +33,7 @@ class AppContainer(val platform: PlatformContext) {
     val photos = createPhotoStore(platform)
     val stopwatch = StopwatchController(createDataStore(platform, "timer"), appScope) { syncStopwatchNotice(platform, it) }
     val repository = GymRepository(db) { date, nextEntryId -> stopwatch.onActivity(date, nextEntryId) }
+        .also { repo -> stopwatch.keepAlive = { repo.hasRunningCardio() } }
     val food = FoodRepository(db, photos)
     val progress = ProgressRepository(db, photos)
     val backup = BackupManager(db, photos, settings)

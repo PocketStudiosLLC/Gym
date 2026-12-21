@@ -1,5 +1,7 @@
 package com.gymapp.ui.progress
 
+import com.gymapp.ui.theme.cardEdge
+
 import com.gymapp.platform.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -86,7 +88,7 @@ fun ProgressPage(onOpen: (Long) -> Unit) {
             val weight = weightForPhoto(p.date, weights, null)?.lb ?: p.weightLb
             Card(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-                modifier = Modifier.combinedClickable(onClick = { onOpen(p.id) }, onLongClick = { toDelete = p }),
+                modifier = Modifier.cardEdge().combinedClickable(onClick = { onOpen(p.id) }, onLongClick = { toDelete = p }),
             ) {
                 ProgressImage(
                     path = p.photoPath,

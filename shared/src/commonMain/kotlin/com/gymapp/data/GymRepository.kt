@@ -677,4 +677,152 @@ class GymRepository(
     }
 
     private fun sortGroups(groups: List<MuscleGroup>) = groups.distinct().sortedBy { it.ordinal }
+
+    // ----------------------------------------------------------------- cardio
+
+    /**
+     * Adds a cardio session to [date] (using the "Cardio" exercise, made the first time). On today
+     * its timer starts straight away; on an earlier day it starts paused at 0.
+     */
+    suspend fun addCardio(date: LocalDate): Long = db.transaction {
+        val exerciseId = dao.activeExerciseByName(CARDIO_NAME)?.id ?: run {
+            val id = dao.insertExercise(Exercise(uuid = randomUuid(), name = CARDIO_NAME, photoPath = null, createdAt = nowMillis()))
+            dao.insertMuscleGroups(listOf(ExerciseMuscleGroup(id, MuscleGroup.CARDIO)))
+            id
+        }
+        dao.insertEntry(
+            ExerciseEntry(
+                uuid = randomUuid(),
+                exerciseId = exerciseId,
+                date = date,
+                position = dao.maxPosition(date) + 1,
+                cardioMs = 0,
+                cardioStartedAt = if (date == today()) nowMillis() else null,
+            ),
+        )
+    }.also { onActivity(date, it) }
+
+    /** Play: (re)starts the cardio timer, reopening a finished session. */
+    suspend fun resumeCardio(entryId: Long) {
+        val e = dao.entry(entryId)?.takeIf { it.isCardio && !it.cardioRunning } ?: return
+        dao.updateEntry(e.copy(cardioStartedAt = nowMillis(), cardioDone = false))
+        onActivity(e.date, dao.maxEntryId() + 1)
+    }
+
+    suspend fun pauseCardio(entryId: Long) {
+        val e = dao.entry(entryId)?.takeIf { it.cardioRunning } ?: return
+        dao.updateEntry(e.frozen(nowMillis()))
+    }
+
+    /** Check mark: stops the timer and marks the session done. */
+    suspend fun finishCardio(entryId: Long) {
+        val e = dao.entry(entryId)?.takeIf { it.isCardio } ?: return
+        dao.updateEntry(e.frozen(nowMillis()).copy(cardioDone = true))
+        onActivity(e.date, dao.maxEntryId() + 1)
+    }
+
+    /** Stops every running cardio timer (the workout was finished). */
+    suspend fun stopAllCardio() = db.transaction {
+        val now = nowMillis()
+        dao.runningCardio().forEach { dao.updateEntry(it.frozen(now).copy(cardioDone = true)) }
+    }
+
+    /** A cardio timer is running today (an earlier day's forgotten one doesn't count). */
+    suspend fun hasRunningCardio(): Boolean = dao.runningCardio().any { it.date == today() }
+
+    suspend fun setCardioDistance(entryId: Long, km: Double?) {
+        val e = dao.entry(entryId)?.takeIf { it.isCardio } ?: return
+        if (e.distanceKm != km) dao.updateEntry(e.copy(distanceKm = km))
+    }
+
+    /** Changes what kind of cardio a session is (null = plain Cardio). */
+    suspend fun setCardioType(entryId: Long, type: CardioType?) {
+        val e = dao.entry(entryId)?.takeIf { it.isCardio } ?: return
+        dao.updateEntry(e.copy(cardioType = type?.name))
+    }
+
+    /** Shows this session's distance in [unit] (the stored km stay the same). */
+    suspend fun setCardioUnit(entryId: Long, unit: DistanceUnit) {
+        val e = dao.entry(entryId)?.takeIf { it.isCardio } ?: return
+        dao.updateEntry(e.copy(distanceUnit = unit.name))
+    }
+
+    private fun ExerciseEntry.frozen(now: Long) = copy(cardioMs = cardioElapsed(now), cardioStartedAt = null)
+
+    // -------------------------------------------------------- workout summary
+
+    /**
+     * Totals for one workout's [entries] on [date], compared with the last time: the routine's last run
+     * when the lifts all came from one routine, otherwise each exercise's last day.
+     */
+    suspend fun workoutSummary(date: LocalDate, entries: List<DayEntry>, elapsedMs: Long): WorkoutSummary {
+        val now = nowMillis()
+        val lifts = entries.filter { !it.entry.isCardio && it.sets.isNotEmpty() }
+        val cardio = entries.filter { it.entry.isCardio }
+        fun totals(sets: List<WorkoutSet>) = Totals(sets.sumOf { it.weightLb * it.reps }, sets.size, sets.sumOf { it.reps })
+        val today = totals(lifts.flatMap { it.sets })
+
+        val exercises = lifts.groupBy { it.exercise.id }.map { (exId, list) ->
+            val prevDay = dao.lastDayWithSets(exId, date)?.let { epochDay(it) }
+            ExerciseSummary(
+                name = list.first().exercise.name,
+                now = totals(list.flatMap { it.sets }),
+                before = prevDay?.let { totals(dao.setsOfExerciseOn(exId, it)) },
+                beforeDate = prevDay,
+            )
+        }
+
+        val routine = lifts.map { it.entry.routineName }.distinct().singleOrNull()
+        val routineDay = routine?.let { dao.lastRoutineDay(it, date)?.let(::epochDay) }
+        val (before, label) = when {
+            routine != null && routineDay != null ->
+                totals(dao.setsOfRoutineOn(routine, routineDay)) to "vs $routine on ${shortDate(routineDay)}"
+            exercises.any { it.before != null } -> {
+                // Only exercises done before, so a new one doesn't count as a gain.
+                val done = exercises.filter { it.before != null }
+                Totals(done.sumOf { it.before!!.volumeLb }, done.sumOf { it.before!!.sets }, done.sumOf { it.before!!.reps }) to
+                    "vs last time you did ${if (done.size == 1) "this exercise" else "these exercises"}"
+            }
+            else -> null to null
+        }
+        return WorkoutSummary(
+            elapsedMs = elapsedMs,
+            total = today,
+            before = before,
+            compareLabel = label,
+            // Comparing against only the repeated exercises: today's totals use the same set.
+            compareNow = if (routineDay == null && before != null) {
+                val done = exercises.filter { it.before != null }
+                Totals(done.sumOf { it.now.volumeLb }, done.sumOf { it.now.sets }, done.sumOf { it.now.reps })
+            } else today,
+            exercises = exercises,
+            cardio = cardio.map {
+                CardioSummary(it.entry.cardioLabel, it.entry.cardioElapsed(now), it.entry.distanceKm.takeIf { _ -> it.entry.cardioHasDistance }, it.entry.distanceUnit)
+            },
+        )
+    }
+
+    private fun shortDate(d: LocalDate) = "${d.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${d.dayOfMonth}"
 }
+
+const val CARDIO_NAME = "Cardio"
+
+/** Weight lifted (weight × reps, lb), sets and reps. */
+data class Totals(val volumeLb: Double, val sets: Int, val reps: Int)
+
+data class ExerciseSummary(val name: String, val now: Totals, val before: Totals?, val beforeDate: LocalDate?)
+
+data class WorkoutSummary(
+    val elapsedMs: Long,
+    val total: Totals,
+    /** What this workout is compared with; null when there's nothing earlier. */
+    val before: Totals?,
+    val compareLabel: String?,
+    /** This workout's side of the comparison (only exercises done before, when comparing per exercise). */
+    val compareNow: Totals,
+    val exercises: List<ExerciseSummary>,
+    val cardio: List<CardioSummary>,
+)
+
+/** [unit]: the session's own distance unit name, or null to use Settings. */
+data class CardioSummary(val label: String, val ms: Long, val km: Double?, val unit: String? = null)

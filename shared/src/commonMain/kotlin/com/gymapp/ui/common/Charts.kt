@@ -1,5 +1,7 @@
 package com.gymapp.ui.common
 
+import com.gymapp.ui.theme.cardEdge
+
 import com.gymapp.platform.*
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -134,7 +136,7 @@ fun ChartCard(
     content: @Composable ColumnScope.() -> Unit,
 ) {
     Card(
-        modifier.fillMaxWidth(),
+        modifier.fillMaxWidth().cardEdge(RoundedCornerShape(16.dp)),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
     ) {

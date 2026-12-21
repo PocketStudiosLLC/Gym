@@ -1,5 +1,7 @@
 package com.gymapp.ui.routine
 
+import com.gymapp.ui.theme.cardEdge
+
 import com.gymapp.platform.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -163,6 +165,7 @@ private fun RoutineCard(routine: RoutineWithExercises, onClick: () -> Unit, onEd
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
             modifier = Modifier
                 .fillMaxWidth()
+                .cardEdge()
                 .combinedClickable(onClick = onClick, onLongClick = { menu = true }, onLongClickLabel = "Routine options"),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {

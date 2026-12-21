@@ -1,5 +1,6 @@
 package com.gymapp.data
 
+import androidx.room.ColumnInfo
 import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
@@ -81,7 +82,47 @@ data class ExerciseEntry(
     val routineRun: String? = null,
     /** Name of the routine at the time it was started, for the divider label. */
     val routineName: String? = null,
+    /**
+     * Cardio session time banked so far (ms), not counting the stretch since [cardioStartedAt].
+     * Non-null marks a cardio entry: a timer and a distance instead of sets.
+     */
+    val cardioMs: Long? = null,
+    /** When the cardio timer was last started; null while it's paused or done. */
+    val cardioStartedAt: Long? = null,
+    /** The cardio session was finished with its check mark. */
+    @ColumnInfo(defaultValue = "0") val cardioDone: Boolean = false,
+    /** Cardio distance in kilometres (shown in miles or km per Settings). */
+    val distanceKm: Double? = null,
+    /** The kind of cardio ([CardioType] name); null is plain "Cardio". */
+    val cardioType: String? = null,
+    /** This session's own distance unit ([DistanceUnit] name); null follows Settings. */
+    val distanceUnit: String? = null,
 )
+
+/** Kinds of cardio, in menu order. [hasDistance] = false hides the distance box. */
+enum class CardioType(val label: String, val hasDistance: Boolean = true) {
+    STRETCHING("Stretching", hasDistance = false),
+    RUNNING("Running"),
+    BIKING("Biking"),
+    STAIRMASTER("Stairmaster"),
+    ROWING("Rowing"),
+    SWIMMING("Swimming"),
+}
+
+val ExerciseEntry.cardioKind: CardioType? get() = cardioType?.let { runCatching { CardioType.valueOf(it) }.getOrNull() }
+val ExerciseEntry.cardioLabel: String get() = cardioKind?.label ?: CARDIO_NAME
+/** The unit this session's distance is shown in: its own, or else [default] from Settings. */
+fun ExerciseEntry.distanceUnitOr(default: DistanceUnit): DistanceUnit =
+    distanceUnit?.let { runCatching { DistanceUnit.valueOf(it) }.getOrNull() } ?: default
+val ExerciseEntry.cardioHasDistance: Boolean get() = cardioKind?.hasDistance ?: true
+
+/** A cardio session: a timer and a distance instead of sets. */
+val ExerciseEntry.isCardio: Boolean get() = cardioMs != null
+val ExerciseEntry.cardioRunning: Boolean get() = cardioStartedAt != null
+
+/** The cardio session's time so far. */
+fun ExerciseEntry.cardioElapsed(now: Long): Long =
+    (cardioMs ?: 0) + (cardioStartedAt?.let { (now - it).coerceAtLeast(0) } ?: 0)
 
 @Entity(
     tableName = "workout_set",

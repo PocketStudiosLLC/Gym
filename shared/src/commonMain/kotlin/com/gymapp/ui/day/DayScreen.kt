@@ -1,5 +1,7 @@
 package com.gymapp.ui.day
 
+import com.gymapp.ui.theme.cardEdge
+
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.material3.DropdownMenu
@@ -73,7 +75,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
+import com.gymapp.data.cardioRunning
 import androidx.compose.material.icons.filled.Timer
 import androidx.compose.material.icons.filled.Today
 import androidx.compose.material3.Card
@@ -376,6 +380,12 @@ fun DayScreen(
                     HomeTab.GYM -> listOf(
                         FabAction("New Exercise", Icons.Default.AddCircle, close {
                             if (currentDate == today) onNewExercise(today) else askDay = onNewExercise
+                        }),
+                        FabAction("Cardio", Icons.AutoMirrored.Filled.DirectionsRun, close {
+                            val addCardio: (LocalDate) -> Unit = { d ->
+                                scope.launch { app.expand(app.write { app.repository.addCardio(d) }) }
+                            }
+                            if (currentDate == today) addCardio(today) else askDay = addCardio
                         }),
                         FabAction("Analytics", Icons.Default.Insights, close { onAnalytics(currentDate) }),
                         FabAction("Start Routine", Icons.Default.FormatListNumbered, close {
@@ -690,6 +700,9 @@ private fun DayPage(
     var openWorkouts by rememberSaveable(date) { mutableStateOf(emptySet<Int>()) }
     /** Whether the current workout's exercises are folded into its timer. */
     var currentCollapsed by rememberSaveable(date) { mutableStateOf(false) }
+    /** The "Workout finished" pop-up, once the check mark is pressed. */
+    var finishedSummary by remember(date) { mutableStateOf<com.gymapp.data.WorkoutSummary?>(null) }
+    finishedSummary?.let { WorkoutFinishedDialog(it, onDismiss = { finishedSummary = null }) }
     val list = entries
     // Today, after a workout was finished and a new one started, each earlier workout's
     // exercises sit in a drop-down under its own finished timer, above the current timer.
@@ -790,6 +803,19 @@ private fun DayPage(
                     exercises = groups.lastOrNull()?.size ?: 0,
                     open = !currentCollapsed,
                     onToggle = { currentCollapsed = !currentCollapsed },
+                    // Finishes the workout (and any cardio still running), then shows how it went.
+                    // Once finished, the check mark shows the summary again.
+                    onFinish = {
+                        val sw = stopwatch!!
+                        val workout = groups.lastOrNull().orEmpty()
+                        app.appScope.launch {
+                            if (!sw.stopped) {
+                                controller.finish()
+                                app.write { app.repository.stopAllCardio() }
+                            }
+                            finishedSummary = app.repository.workoutSummary(date, workout, sw.elapsedMs())
+                        }
+                    },
                 )
                 DayRow.Empty -> Text(
                     "No exercises logged for this day.\nTap + to add one.",
@@ -833,6 +859,18 @@ private fun DayPage(
                             onStartDelete = { onStartDelete(item.entry.id) },
                             onToggleSelectEntry = { onSelection { it.toggleEntry(item.entry.id) } },
                             onToggleSelectSet = { set -> onSelection { it.toggleSet(set) } },
+                            onCardioPlayPause = {
+                                val id = item.entry.id
+                                app.appScope.launch {
+                                    app.write {
+                                        if (item.entry.cardioRunning) app.repository.pauseCardio(id) else app.repository.resumeCardio(id)
+                                    }
+                                }
+                            },
+                            onCardioFinish = { app.appScope.launch { app.write { app.repository.finishCardio(item.entry.id) } } },
+                            onCardioType = { t -> app.appScope.launch { app.write { app.repository.setCardioType(item.entry.id, t) } } },
+                            onCardioUnit = { u -> app.appScope.launch { app.write { app.repository.setCardioUnit(item.entry.id, u) } } },
+                            onCardioDistance = { km -> app.appScope.launch { app.write { app.repository.setCardioDistance(item.entry.id, km) } } },
                         ),
                     )
                 }
@@ -932,7 +970,7 @@ private fun PlanCard(
     val chevron by animateFloatAsState(if (collapsed) 0f else 180f, label = "planChevron")
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().cardEdge(),
     ) {
         Column(
             Modifier.fillMaxWidth()
@@ -1045,7 +1083,7 @@ private fun FinishedWorkoutCard(number: Int, workout: FinishedWorkout, exercises
     Card(
         onClick = onToggle,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerHigh),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().cardEdge(),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1085,6 +1123,8 @@ private fun StopwatchCard(
     exercises: Int,
     open: Boolean,
     onToggle: () -> Unit,
+    /** The check mark: finishes the workout and shows its summary. */
+    onFinish: () -> Unit = {},
 ) {
     val chevron by animateFloatAsState(if (open) 180f else 0f, label = "timerChevron")
     val elapsed by produceState(state.elapsedMs(), state) {
@@ -1096,10 +1136,13 @@ private fun StopwatchCard(
     Card(
         onClick = onToggle,
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            containerColor = Color.Transparent,
             contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
         ),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .cardEdge()
+            .background(com.gymapp.ui.theme.accentBrush(MaterialTheme.colorScheme.primaryContainer), CardDefaults.shape),
     ) {
         Row(
             Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
@@ -1131,9 +1174,9 @@ private fun StopwatchCard(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                // Finishes the workout but keeps its time on screen. (Pause is what stops the clock.)
-                FilledTonalIconButton(onClick = { controller.finish() }, enabled = !state.stopped) {
-                    Icon(Icons.Default.Stop, contentDescription = "Finish workout")
+                // Finishes the workout but keeps its time on screen, and pops up its summary.
+                FilledTonalIconButton(onClick = onFinish) {
+                    Icon(Icons.Default.Check, contentDescription = if (state.stopped) "Workout summary" else "Finish workout")
                 }
             }
             Icon(

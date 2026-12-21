@@ -85,7 +85,39 @@ interface GymDao {
     suspend fun maxEntryId(): Long
 
     @Insert suspend fun insertEntry(e: ExerciseEntry): Long
+    @Update suspend fun updateEntry(e: ExerciseEntry)
     @Update suspend fun updateEntries(e: List<ExerciseEntry>)
+
+    /** Cardio sessions whose timer is running. */
+    @Query("SELECT * FROM exercise_entry WHERE cardioStartedAt IS NOT NULL")
+    suspend fun runningCardio(): List<ExerciseEntry>
+
+    // ---- Workout summary comparisons ----
+    /** The last day before [before] that [exerciseId] had sets logged (epoch day), or null. */
+    @Query(
+        "SELECT MAX(e.date) FROM exercise_entry e WHERE e.exerciseId = :exerciseId AND e.date < :before " +
+            "AND EXISTS (SELECT 1 FROM workout_set s WHERE s.entryId = e.id)",
+    )
+    suspend fun lastDayWithSets(exerciseId: Long, before: LocalDate): Long?
+
+    @Query(
+        "SELECT s.* FROM workout_set s JOIN exercise_entry e ON s.entryId = e.id " +
+            "WHERE e.exerciseId = :exerciseId AND e.date = :date",
+    )
+    suspend fun setsOfExerciseOn(exerciseId: Long, date: LocalDate): List<WorkoutSet>
+
+    /** The last day before [before] that a routine called [name] was started (epoch day), or null. */
+    @Query(
+        "SELECT MAX(e.date) FROM exercise_entry e WHERE e.routineName = :name AND e.date < :before " +
+            "AND EXISTS (SELECT 1 FROM workout_set s WHERE s.entryId = e.id)",
+    )
+    suspend fun lastRoutineDay(name: String, before: LocalDate): Long?
+
+    @Query(
+        "SELECT s.* FROM workout_set s JOIN exercise_entry e ON s.entryId = e.id " +
+            "WHERE e.routineName = :name AND e.date = :date",
+    )
+    suspend fun setsOfRoutineOn(name: String, date: LocalDate): List<WorkoutSet>
     @Delete suspend fun deleteEntry(e: ExerciseEntry)
 
     // ---- Sets ----
@@ -254,10 +286,11 @@ data class LastUsed(val exerciseId: Long, val lastDate: LocalDate)
         ProgressPhoto::class,
         ScheduledWorkout::class,
     ],
-    version = 12,
+    version = 14,
     exportSchema = true,
-    // v12 adds workout-day plans (a new table). Auto, so it also runs on iOS, which has no manual migrations.
-    autoMigrations = [AutoMigration(from = 11, to = 12)],
+    // v12 adds workout-day plans (a new table); v13 adds cardio columns to entries; v14 adds scalable
+    // and dismissed saved foods, and meal quantities. Auto, so they also run on iOS (no manual migrations).
+    autoMigrations = [AutoMigration(from = 11, to = 12), AutoMigration(from = 12, to = 13), AutoMigration(from = 13, to = 14)],
 )
 @TypeConverters(Converters::class)
 @ConstructedBy(GymDatabaseConstructor::class)

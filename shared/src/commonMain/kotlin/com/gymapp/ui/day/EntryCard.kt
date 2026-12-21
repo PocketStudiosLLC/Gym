@@ -1,5 +1,7 @@
 package com.gymapp.ui.day
 
+import com.gymapp.ui.theme.cardEdge
+
 import com.gymapp.platform.numberKeyboard
 import com.gymapp.platform.numberImeOptions
 import androidx.compose.animation.AnimatedVisibility
@@ -93,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.gymapp.data.DayEntry
 import com.gymapp.data.WorkoutSet
+import com.gymapp.data.isCardio
 import com.gymapp.ui.common.ExerciseThumb
 import com.gymapp.ui.common.MuscleChips
 import com.gymapp.ui.common.formatWeight
@@ -114,6 +117,12 @@ data class EntryActions(
     val onStartDelete: () -> Unit,
     val onToggleSelectEntry: () -> Unit,
     val onToggleSelectSet: (WorkoutSet) -> Unit,
+    /** Cardio only: play/pause and finish the session's timer, and save its distance (km). */
+    val onCardioPlayPause: () -> Unit = {},
+    val onCardioFinish: () -> Unit = {},
+    val onCardioDistance: (Double?) -> Unit = {},
+    val onCardioType: (com.gymapp.data.CardioType?) -> Unit = {},
+    val onCardioUnit: (com.gymapp.data.DistanceUnit) -> Unit = {},
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -131,6 +140,7 @@ fun EntryCard(
     actions: EntryActions,
 ) {
     val selecting = selection != null
+    val cardio = item.entry.isCardio
     val entrySelected = selection != null && item.entry.id in selection.entries
     val ss = item.superset
     val ssColor = ss?.let { supersetColor(it.colorIndex) }
@@ -165,6 +175,7 @@ fun EntryCard(
                 }
             }
             .alpha(if (moving) 0.4f else 1f)
+            .cardEdge()
             .then(
                 when {
                     entrySelected -> Modifier.border(2.dp, MaterialTheme.colorScheme.error, CardDefaults.shape)
@@ -199,7 +210,8 @@ fun EntryCard(
                             Spacer(Modifier.width(12.dp))
                         }
                         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(
+                            if (cardio) CardioTitle(item.entry, enabled = !selecting, onPick = actions.onCardioType)
+                            else Text(
                                 item.exercise.name,
                                 style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.SemiBold,
@@ -208,7 +220,7 @@ fun EntryCard(
                             )
                             MuscleChips(item.muscleGroups)
                             Text(
-                                summary(item),
+                                if (cardio) cardioSummary(item.entry, cardioElapsedState(item.entry), rememberDistanceUnit()) else summary(item),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -258,7 +270,19 @@ fun EntryCard(
                     )
                 }
 
-                AnimatedVisibility(visible = expanded) {
+                AnimatedVisibility(visible = expanded && cardio) {
+                    Column(Modifier.fillMaxWidth()) {
+                        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant, modifier = Modifier.padding(bottom = 8.dp))
+                        CardioBody(
+                            entry = item.entry,
+                            onPlayPause = actions.onCardioPlayPause,
+                            onFinish = actions.onCardioFinish,
+                            onDistance = actions.onCardioDistance,
+                            onUnit = actions.onCardioUnit,
+                        )
+                    }
+                }
+                AnimatedVisibility(visible = expanded && !cardio) {
                     Column(Modifier.fillMaxWidth()) {
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                         item.sets.forEach { set ->

@@ -33,7 +33,15 @@ data class Meal(
     val fatG: Double,
     val proteinG: Double,
     val carbsG: Double,
+    /** How many were eaten when logged as a scalable food (e.g. 3 eggs); the totals above include it. Null otherwise. */
+    val quantity: Double? = null,
 )
+
+/** "Egg × 3" for a scalable meal, else the name. */
+val Meal.displayName: String get() = quantity?.let { "${name.ifBlank { "Meal" }} × ${formatQuantity(it)}" } ?: name
+
+/** "3", "1.5" — up to two decimals. */
+fun formatQuantity(q: Double): String = com.gymapp.platform.fixed(q, 2).trimEnd('0').trimEnd('.')
 
 /** Water (or another drink) in millilitres, with optional calories and creatine mixed in. */
 @Entity(tableName = "water", indices = [Index("date"), Index(value = ["uuid"], unique = true)])
@@ -66,6 +74,10 @@ data class SavedItem(
     /** Drink only. */
     val ml: Int = 0,
     val creatineG: Double = 0.0,
+    /** Values are for one (e.g. one egg); logging it asks how many. */
+    @ColumnInfo(defaultValue = "0") val scalable: Boolean = false,
+    /** Dismissed with its X: no longer offered, and logging a meal of that name doesn't bring it back. */
+    @ColumnInfo(defaultValue = "0") val hidden: Boolean = false,
 )
 
 @Dao
@@ -81,7 +93,7 @@ interface FoodDao {
     @Query("SELECT * FROM saved_item") suspend fun allSaved(): List<SavedItem>
     @Insert suspend fun insertSaved(s: SavedItem): Long
     @Query("DELETE FROM saved_item WHERE id = :id") suspend fun deleteSaved(id: Long)
-    @Query("SELECT * FROM saved_item WHERE kind = 'FOOD' AND lower(trim(name)) = lower(trim(:name)) LIMIT 1")
+    @Query("SELECT * FROM saved_item WHERE kind = 'FOOD' AND lower(trim(name)) = lower(trim(:name)) ORDER BY hidden LIMIT 1")
     suspend fun savedFoodNamed(name: String): SavedItem?
     @Update suspend fun updateSaved(s: SavedItem)
     @Query("DELETE FROM saved_item") suspend fun wipeSaved()
