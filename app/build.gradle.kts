@@ -15,14 +15,19 @@ android {
         applicationId = "com.gymapp"
         minSdk = 26
         targetSdk = 35
-        versionCode = 11
-        versionName = "0.2.0"
+        versionCode = 12
+        versionName = "0.2.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            // Signed with the same key as debug builds so a release installs over an existing
+            // debug install and keeps its data. Release builds aren't debuggable, so Android
+            // pre-compiles them (baseline profiles), which makes cold starts, like the widget
+            // popup with the app closed, much faster.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {

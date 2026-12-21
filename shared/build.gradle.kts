@@ -11,7 +11,7 @@ plugins {
 }
 
 /** The app version, shown in backups. Keep in step with app/build.gradle.kts. */
-val appVersion = "0.2.0"
+val appVersion = "0.2.1"
 
 kotlin {
     androidTarget {
